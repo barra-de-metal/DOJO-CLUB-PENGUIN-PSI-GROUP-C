@@ -1,3 +1,3 @@
 # DOJO-CLUB-PENGUIN
 LETS GOOOO
-hugo guapetón
+hugo ~~guapetón~~ maricón
