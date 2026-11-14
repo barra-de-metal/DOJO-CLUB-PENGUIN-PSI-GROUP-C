@@ -25,12 +25,6 @@ public class MainAgent extends Agent {
     // List of players registered in the directory facilitator.
     private AID[] playerAgents;
 
-
-    // Active configuration used in the current game series.
-    private int P = 3;
-    private int R = 10;
-    private float N = 0.1f;
-
     // Control flags that manage pause/resume and game execution state.
     private volatile boolean gameStopped = false;
     private volatile boolean gameRunning = false;
