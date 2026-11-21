@@ -1,0 +1,16 @@
+*.class
+
+# Java build output
+out/
+bin/
+build/
+target/
+
+# JADE runtime files
+APDescription.txt
+MTPs-Main-Container.txt
+
+# IDE and operating system files
+.idea/
+.DS_Store
+Thumbs.db
