@@ -18,7 +18,7 @@ import java.util.Random;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 
-/* MAIN AGENT: arbitro del Dojo. Reparte cartas, resuelve rondas y decide el ganador del match. */
+/* MAIN AGENT: referee of the Dojo. Deals cards, resolves rounds, and decides the winner of the match. */
 
 public class MainAgent extends Agent {
 
@@ -74,7 +74,7 @@ public class MainAgent extends Agent {
         reader.start();
     }
 
-    /* ACTUALIZACION JUGADORES */
+    /* PLAYER UPDATE */
     public int updatePlayers() {
         System.out.println("Updating player list");
         DFAgentDescription template = new DFAgentDescription();
@@ -95,7 +95,7 @@ public class MainAgent extends Agent {
         return 0;
     }
 
-    /* BOTONES */
+    /* BUTTONS */
     public int newGame() {
         if (running) {
             System.out.println("There's already a match going on...");
@@ -128,7 +128,7 @@ public class MainAgent extends Agent {
         return 0;
     }
 
-    /* UN MATCH COMPLETO */
+    /* A COMPLETE MATCH */
     private class MatchManager extends SimpleBehaviour {
 
         private final AID computerPlayer;
@@ -142,7 +142,7 @@ public class MainAgent extends Agent {
             try {
                 playMatch();
             } finally {
-                running = false;   // pase lo que pase, no nos quedamos atascados
+                running = false;   // whatever happens, we do not get stuck
             }
         }
 
@@ -152,7 +152,7 @@ public class MainAgent extends Agent {
             sendTo(computerPlayer, ACLMessage.INFORM, "Id#1");
             sendTo(null, ACLMessage.INFORM, "NewMatch#1#2");
 
-            // Reserva circular: se roba al azar con reposicion, asi nunca se agota
+            // Circular deck: cards are drawn at random with replacement, so it never runs out
             List<Card> pool = Rules.buildPool();
             List<Card> hand1 = new ArrayList<>();
             List<Card> hand2 = new ArrayList<>();
@@ -163,7 +163,7 @@ public class MainAgent extends Agent {
             List<Card> pile1 = new ArrayList<>();
             List<Card> pile2 = new ArrayList<>();
 
-            int winner = 0;   // 0 = se alcanzo el maximo de rondas sin ganador
+            int winner = 0;   // 0 = maximum number of rounds reached without a winner
 
             for (int round = 1; round <= parameters.R; round++) {
                 waitWhilePaused();
@@ -178,7 +178,7 @@ public class MainAgent extends Agent {
 
                 int i2 = receiveHumanPlay(hand2);
 
-                // La carta jugada se consume y se roba otra
+                // The played card is discarded and another one is drawn
                 Card c1 = hand1.remove(i1);
                 Card c2 = hand2.remove(i2);
                 hand1.add(draw(pool));
@@ -189,7 +189,7 @@ public class MainAgent extends Agent {
                 switch (result) {
                     case ENEMY: pile1.add(c1); break;
                     case YOU: pile2.add(c2); break;
-                    default: break;   // empate: las dos cartas se descartan
+                    default: break;   // draw: both cards are discarded
                 }
 
                 System.out.println("Round " + round + ": " + c1 + " vs " + c2 + " -> " + result);
@@ -211,7 +211,7 @@ public class MainAgent extends Agent {
             }
         }
 
-        /* Manda la mano al jugador: "Hand#FIRE-7-RED,ICE-3-YELLOW,..." */
+        /* Sends the hand to the player: "Hand#FIRE-7-RED,ICE-3-YELLOW,..." */
         private void requestPlay(AID player, List<Card> hand) {
             StringBuilder sb = new StringBuilder("Hand#");
             for (int i = 0; i < hand.size(); i++) {
@@ -221,7 +221,7 @@ public class MainAgent extends Agent {
             sendTo(player, ACLMessage.REQUEST, sb.toString());
         }
 
-        /* Espera "Play#<indice>". Si no llega o es invalida, se juega la primera carta. */
+        /* Waits for "Play#<index>". If it does not arrive or is invalid, the first card is played. */
         private int receivePlay(AID player, int handSize) {
             MessageTemplate mt = MessageTemplate.and(
                     MessageTemplate.MatchSender(player),
@@ -235,7 +235,7 @@ public class MainAgent extends Agent {
                 int index = Integer.parseInt(reply.getContent().split("#")[1]);
                 if (index >= 0 && index < handSize) return index;
             } catch (RuntimeException e) {
-                // cae al aviso de abajo
+                // falls through to the warning below
             }
             System.out.println(player.getLocalName() + " sent an invalid play (" + reply.getContent() + "): playing card 0");
             return 0;
@@ -276,7 +276,7 @@ public class MainAgent extends Agent {
             }
         }
 
-        /* receiver == null -> al PlayerAgent */
+        /* receiver == null -> to PlayerAgent */
         private void sendTo(AID receiver, int performative, String content) {
             ACLMessage msg = new ACLMessage(performative);
             if (receiver == null) {
@@ -298,10 +298,10 @@ public class MainAgent extends Agent {
         }
     }
 
-    /* PARAMETROS */
+    /* PARAMETERS */
     public class GameParametersStruct {
-        int R = 200;   // maximo de rondas por match (seguridad; normalmente acaba antes)
-        int P = 2;     // jugadores por match
+        int R = 200;   // maximum rounds per match (safety; usually ends earlier)
+        int P = 2;     // players per match
     }
 
     private void waitWhilePaused() {
@@ -311,7 +311,7 @@ public class MainAgent extends Agent {
         }
     }
 
-    /* PARAMETROS */
+    /* PARAMETERS */
     public boolean setRounds(int rounds) {
         if (running) {
             System.out.println("Can't change rounds during a match");

@@ -1,13 +1,13 @@
 // PlayerAgent.java
-// Jugador tonto: elige una carta al azar de su mano.
-// Se registra en el DF con tipo "Player" para que MainAgent lo encuentre.
+// Dumb player: chooses a random card from its hand.
+// It registers in the DF with type "Player" so MainAgent can find it.
 //
-// Protocolo (lo que recibe):
-//   INFORM  "Id#<n>"                         -> tu id (1 o 2)
-//   INFORM  "NewMatch#<id1>#<id2>"           -> empieza un match
-//   REQUEST "Hand#<carta>,<carta>,..."       -> tu mano; responde INFORM "Play#<indice>"
-//   INFORM  "Results#<ronda>#<c1>,<c2>#<RES>" -> resultado de la ronda
-//   INFORM  "MatchOver#<ganador>"            -> 0 = sin ganador
+// Protocol (what it receives):
+//   INFORM  "Id#<n>"                         -> your id (1 or 2)
+//   INFORM  "NewMatch#<id1>#<id2>"           -> starts a match
+//   REQUEST "Hand#<card>,<card>,..."         -> your hand; respond with INFORM "Play#<index>"
+//   INFORM  "Results#<round>#<c1>,<c2>#<RES>" -> result of the round
+//   INFORM  "MatchOver#<winner>"            -> 0 = no winner
 
 import jade.core.Agent;
 import jade.core.behaviours.CyclicBehaviour;
@@ -70,7 +70,7 @@ public class PlayerAgent extends Agent {
                     String[] hand = parts[1].split(",");
 
 
-                    int index = random.nextInt(hand.length);   // aqui iria la "inteligencia"
+                    int index = random.nextInt(hand.length);   // choose a random card
 
                     
                     ACLMessage reply = msg.createReply();
@@ -80,8 +80,7 @@ public class PlayerAgent extends Agent {
                     break;
                 }
 
-                // NewMatch, Results, MatchOver: un agente mas listo los usaria
-                // para recordar el historial; el aleatorio los ignora.
+                // NewMatch, Results, MatchOver: a smarter agent could use these
                 default:
                     break;
             }

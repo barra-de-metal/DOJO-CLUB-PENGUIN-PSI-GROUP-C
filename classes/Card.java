@@ -17,7 +17,7 @@ public class Card {
     public Colors getColor() { return color; }
     public int getNumValue() { return numValue; }
 
-    /** true si el elemento 'a' vence al elemento 'b' */
+    /** true if element 'a' beats element 'b' */
     private static boolean elementBeats(Elements a, Elements b) {
         switch (a) {
             case FIRE:  return b == Elements.ICE;
@@ -27,11 +27,11 @@ public class Card {
         }
     }
 
-    /** Devuelve 1 si esta carta gana, -1 si pierde, 0 si empata. */
+    /** Returns 1 if this card wins, -1 if it loses, 0 if it draws. */
     public int compareAgainst(Card rival) {
         if (elementBeats(this.element, rival.element)) return 1;
         if (elementBeats(rival.element, this.element)) return -1;
-        // Mismo elemento: gana el número más alto
+        // Same element: the higher number wins
         return Integer.compare(this.numValue, rival.numValue);
     }
 

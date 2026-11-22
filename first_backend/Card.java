@@ -1,12 +1,12 @@
 // Card.java
-// Una carta: elemento + valor + color. Inmutable.
+// A card: element + value + color. Immutable.
 
 public class Card {
 
     public enum Element {
         FIRE, ICE, WATER;
 
-        // Fuego vence a hielo, hielo vence a agua, agua vence a fuego
+        // Fire beats ice, ice beats water, water beats fire
         public boolean beats(Element other) {
             return (this == FIRE && other == ICE)
                 || (this == ICE && other == WATER)
@@ -17,7 +17,7 @@ public class Card {
     public enum Color { RED, ORANGE, YELLOW, VIOLET }
 
     public final Element element;
-    public final int value;      // 1-9 normales, 10+ especiales
+    public final int value;      // 1-9 normal cards, 10+ special cards
     public final Color color;
 
     public Card(Element element, int value, Color color) {
@@ -30,7 +30,7 @@ public class Card {
         return value >= 10;
     }
 
-    // Formato para mandar la carta en un mensaje ACL: FIRE-7-RED
+    // Format used to send the card in an ACL message: FIRE-7-RED
     @Override
     public String toString() {
         return element + "-" + value + "-" + color;

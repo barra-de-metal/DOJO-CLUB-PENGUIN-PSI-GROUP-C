@@ -1,5 +1,5 @@
 // Rules.java
-// Reglas del juego, sin nada de JADE: se pueden probar por separado.
+// Game rules, without any JADE code: they can be tested separately.
 
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -12,8 +12,8 @@ public final class Rules {
 
     public enum Result { ENEMY, YOU, TIE }
 
-    // Reserva equilibrada: 3 elementos x 4 colores x (1..9 + un 10) = 120 cartas.
-    // Las cartas 10 existen pero de momento no tienen efecto (solo valor alto).
+    // Balanced deck: 3 elements x 4 colors x (1..9 + a 10) = 120 cards.
+    // Cards valued 10 exist but currently have no special effect (only high value).
     public static List<Card> buildPool() {
         List<Card> pool = new ArrayList<>();
         for (Card.Element e : Card.Element.values()) {
@@ -26,20 +26,24 @@ public final class Rules {
         return pool;
     }
 
-    // Distinto elemento: manda la jerarquia. Mismo elemento: gana el valor mas alto.
+    // Different element: the higher hierarchy wins. Same element: the higher value wins.
     public static Result resolve(Card c1, Card c2) {
-        if (c1.element != c2.element) {
+        if (c1.element != c2.element) { // different elements: hierarchy decides
             return c1.element.beats(c2.element) ? Result.ENEMY : Result.YOU;
         }
+        
+        //same element: the higher value wins
         if (c1.value > c2.value) return Result.ENEMY;
         if (c1.value < c2.value) return Result.YOU;
+
+        // same element and same value: tie
         return Result.TIE;
     }
 
-    // Victoria: 3 colores distintos del mismo elemento, o una carta de cada elemento
-    // con 3 colores distintos. La pila puede tener mas de 3 cartas.
+    // Win condition: 3 different colors of the same element, or one card of each element
+    // with 3 different colors. The pile can contain more than 3 cards.
     public static boolean isWin(List<Card> pile) {
-        // Tres del mismo elemento con tres colores distintos
+        // Three of the same element with three different colors
         for (Card.Element e : Card.Element.values()) {
             Set<Card.Color> colors = EnumSet.noneOf(Card.Color.class);
             for (Card c : pile) {
@@ -47,7 +51,7 @@ public final class Rules {
             }
             if (colors.size() >= 3) return true;
         }
-        // Una de cada elemento con tres colores distintos
+        // One of each element with three different colors
         for (Card f : pile) {
             if (f.element != Card.Element.FIRE) continue;
             for (Card i : pile) {
