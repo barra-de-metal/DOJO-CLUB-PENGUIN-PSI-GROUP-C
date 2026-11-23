@@ -153,7 +153,7 @@ public class MainAgent extends Agent {
             sendTo(null, ACLMessage.INFORM, "NewMatch#1#2");
 
             // Circular deck: cards are drawn at random with replacement, so it never runs out
-            List<Card> pool = Rules.buildPool();
+            List<Card> pool = Rules.buildDeck();
             List<Card> hand1 = new ArrayList<>();
             List<Card> hand2 = new ArrayList<>();
             for (int i = 0; i < 5; i++) {

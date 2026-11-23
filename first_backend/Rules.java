@@ -14,7 +14,7 @@ public final class Rules {
 
     // Balanced deck: 3 elements x 4 colors x (1..9 + a 10) = 120 cards.
     // Cards valued 10 exist but currently have no special effect (only high value).
-    public static List<Card> buildPool() {
+    public static List<Card> buildDeck() {
         List<Card> pool = new ArrayList<>();
         for (Card.Element e : Card.Element.values()) {
             for (Card.Color c : Card.Color.values()) {

@@ -10,15 +10,10 @@ import jade.domain.FIPAException;
 import jade.lang.acl.ACLMessage;
 import jade.lang.acl.MessageTemplate;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStreamReader;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Random;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.LinkedBlockingQueue;
 
 /* MAIN AGENT: acts as the referee for the Dojo. Deals hands, resolves rounds, and determines the match winner.
    Available commands:
@@ -48,29 +43,26 @@ public class MainAgent extends Agent {
     private static class WizardCancelled extends RuntimeException { }
 
     private final List<PlayerInfo> players = new ArrayList<>();
-    private final BlockingQueue<String> consoleCommands = new LinkedBlockingQueue<>();
+    private final TerminalUI terminal = new TerminalUI();
 
     /* FLAGS */
     private volatile boolean running = false;
     private volatile boolean awaitingHumanInput = false;
     private volatile boolean debug = false;   // DEBUG
 
-    private final Random random = new Random();
-
     /* SETUP */
     @Override
     protected void setup() {
         updatePlayers();
-        System.out.println("Agent " + getAID().getName() + " is ready.");
-        System.out.println("Type 'new' to start a match, 'players' to list the AIs or 'debug' to change debug's mode.");
-        startConsoleReader();
+        terminal.print("Agent " + getAID().getName() + " is ready.");
+        terminal.print("Type 'new' to start a match, 'players' to list the AIs or 'debug' to change debug's mode.");
         addBehaviour(new TickerBehaviour(this, 100) {
             @Override
             protected void onTick() {
                 if (awaitingHumanInput) {
                     return;
                 }
-                String command = consoleCommands.poll();
+                String command = terminal.poll();
                 if (command == null) {
                     return;
                 }
@@ -92,40 +84,23 @@ public class MainAgent extends Agent {
                 break;
             case "debug":   // DEBUG: toggle debug mode
                 debug = !debug;
-                System.out.println("Debug mode " + (debug ? "ON" : "OFF"));
+                terminal.print("Debug mode " + (debug ? "ON" : "OFF"));
                 break;
             case "players":
                 updatePlayers();
                 for (PlayerInfo p : players) {
-                    System.out.println("  " + p.name() + "  [" + p.strategy + "]");
+                    terminal.print("  " + p.name() + "  [" + p.strategy + "]");
                 }
                 break;
             default:
-                System.out.println("Unknown command. Type 'new' to start a match, 'players' to list the AIs.");
+                terminal.print("Unknown command. Type 'new' to start a match, 'players' to list the AIs.");
         }
-    }
-
-    // Reads the terminal in the background and queues each line.
-    private void startConsoleReader() {
-        Thread reader = new Thread(() -> {
-            BufferedReader input = new BufferedReader(new InputStreamReader(System.in));
-            try {
-                String command;
-                while ((command = input.readLine()) != null) {
-                    consoleCommands.offer(command);
-                }
-            } catch (IOException e) {
-                System.err.println("Unable to read commands from the terminal: " + e.getMessage());
-            }
-        }, "main-agent-console-reader");
-        reader.setDaemon(true);
-        reader.start();
     }
 
     /* PLAYER DISCOVERY */
     // Update the player list.
     private void updatePlayers() {
-        System.out.println("Updating player list");
+        terminal.print("Updating player list");
         DFAgentDescription template = new DFAgentDescription();
         ServiceDescription sd = new ServiceDescription();
         sd.setType("Player");
@@ -133,13 +108,13 @@ public class MainAgent extends Agent {
 
         try {
             DFAgentDescription[] result = DFService.search(this, template);
-            System.out.println("Found " + result.length + " players");
+            terminal.print("Found " + result.length + " players");
             players.clear();
             for (DFAgentDescription d : result) {
                 players.add(new PlayerInfo(d.getName(), readStrategy(d)));
             }
         } catch (FIPAException fe) {
-            System.out.println(fe.getMessage());
+            terminal.error(fe.getMessage());
         }
     }
 
@@ -162,11 +137,10 @@ public class MainAgent extends Agent {
     /* NEW GAME */
     // Every prompt allows the user to cancel.
     private String readLine(String prompt) {
-        System.out.print(prompt);
-        System.out.flush();
+        terminal.printNoLine(prompt);
         String line;
         try {
-            line = consoleCommands.take().trim();
+            line = terminal.readLine().trim();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new WizardCancelled();
@@ -182,7 +156,7 @@ public class MainAgent extends Agent {
             String in = readLine(prompt).toLowerCase();
             if (in.equals("y") || in.equals("yes") || in.equals("s") || in.equals("si")) return true;
             if (in.equals("n") || in.equals("no")) return false;
-            System.out.println("Please answer y or n.");
+            terminal.print("Please answer y or n.");
         }
     }
     // Ask for the number of matches.
@@ -193,7 +167,7 @@ public class MainAgent extends Agent {
                 if (n >= min && n <= max) return n;
             } catch (NumberFormatException e) {
             }
-            System.out.println("Please enter a number from " + min + " to " + max + ".");
+            terminal.print("Please enter a number from " + min + " to " + max + ".");
         }
     }
     // Select an AI by list number, name, or strategy.
@@ -201,14 +175,14 @@ public class MainAgent extends Agent {
         List<PlayerInfo> options = new ArrayList<>(players);
         options.remove(exclude);
         if (options.size() == 1) {
-            System.out.println(title + ": only one available -> " + options.get(0).name()
+            terminal.print(title + ": only one available -> " + options.get(0).name()
                     + " [" + options.get(0).strategy + "]");
             return options.get(0);
         }
         while (true) {
-            System.out.println(title + ":");
+            terminal.print(title + ":");
             for (int i = 0; i < options.size(); i++) {
-                System.out.println("  " + (i + 1) + ") " + options.get(i).name() + " [" + options.get(i).strategy + "]");
+                terminal.print("  " + (i + 1) + ") " + options.get(i).name() + " [" + options.get(i).strategy + "]");
             }
             String in = readLine("Choose (number, name or strategy): ");
             try {
@@ -222,19 +196,19 @@ public class MainAgent extends Agent {
                     if (p.strategy.equalsIgnoreCase(in)) return p;
                 }
             }
-            System.out.println("Invalid choice.");
+            terminal.print("Invalid choice.");
         }
     }
 
     // Start a new game.
     private void newGame() {
         if (running) {
-            System.out.println("There's already a match going on...");
+            terminal.print("There's already a match going on...");
             return;
         }
         updatePlayers();
         if (players.isEmpty()) {
-            System.out.println("A PlayerAgent is needed to start a match");
+            terminal.print("A PlayerAgent is needed to start a match");
             return;
         }
 
@@ -248,7 +222,7 @@ public class MainAgent extends Agent {
                 p2 = new HumanParticipant();
             } else {
                 if (players.size() < 2) {
-                    System.out.println("Two PlayerAgents are needed for AI vs AI (found " + players.size() + ")");
+                    terminal.print("Two PlayerAgents are needed for AI vs AI (found " + players.size() + ")");
                     return;
                 }
                 PlayerInfo a = askPlayer("AI number 1", null);
@@ -261,7 +235,7 @@ public class MainAgent extends Agent {
             running = true;
             addBehaviour(new MatchManager(p1, p2, matches));
         } catch (WizardCancelled e) {
-            System.out.println("\nCancelled.");
+            terminal.print("\nCancelled.");
         } finally {
             awaitingHumanInput = false;
         }
@@ -304,7 +278,7 @@ public class MainAgent extends Agent {
                     MessageTemplate.MatchPerformative(ACLMessage.INFORM));
             ACLMessage reply = blockingReceive(mt, REPLY_TIMEOUT_MS);
             if (reply == null) {
-                System.out.println(name() + " did not answer: playing card 0");
+                terminal.print(name() + " did not answer: playing card 0");
                 return 0;
             }
             try {
@@ -313,7 +287,7 @@ public class MainAgent extends Agent {
             } catch (RuntimeException e) {
                 // Fall through to the warning below.
             }
-            System.out.println(name() + " sent an invalid play (" + reply.getContent() + "): playing card 0");
+            terminal.print(name() + " sent an invalid play (" + reply.getContent() + "): playing card 0");
             return 0;
         }
     }
@@ -326,19 +300,18 @@ public class MainAgent extends Agent {
             awaitingHumanInput = true;
             try {
                 while (true) {
-                    System.out.println("Your hand:");
+                    terminal.print("Your hand:");
                     for (int i = 0; i < hand.size(); i++) {
-                        System.out.println(i + ": " + hand.get(i));
+                        terminal.print(i + ": " + hand.get(i));
                     }
-                    System.out.print("Choose a card index (0-" + (hand.size() - 1) + "): ");
-                    System.out.flush();
+                    terminal.printNoLine("Choose a card index (0-" + (hand.size() - 1) + "): ");
 
                     String input;
                     try {
-                        input = consoleCommands.take().trim();
+                        input = terminal.readLine().trim();
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
-                        System.out.println("\nInput interrupted; playing card 0");
+                        terminal.print("\nInput interrupted; playing card 0");
                         return 0;
                     }
 
@@ -349,7 +322,7 @@ public class MainAgent extends Agent {
                         }
                     } catch (NumberFormatException e) {
                     }
-                    System.out.println("Invalid card index. Please choose a number from 0 to " + (hand.size() - 1) + ".");
+                    terminal.print("Invalid card index. Please choose a number from 0 to " + (hand.size() - 1) + ".");
                 }
             } finally {
                 awaitingHumanInput = false;
@@ -394,15 +367,15 @@ public class MainAgent extends Agent {
             int step = Math.max(1, iterations / 10);
 
             if (quiet) {
-                System.out.println("\nPlaying " + iterations + " matches: " + p1.describe() + " vs " + p2.describe());
+                terminal.print("\nPlaying " + iterations + " matches: " + p1.describe() + " vs " + p2.describe());
             }
             for (int m = 1; m <= iterations; m++) {
                 if (iterations > 1 && !quiet) {
-                    System.out.println("\n=== Match " + m + "/" + iterations + " ===");
+                    terminal.print("\n=== Match " + m + "/" + iterations + " ===");
                 }
                 wins[playMatch()]++;
                 if (quiet && m % step == 0) {
-                    System.out.println("Progress: " + m + "/" + iterations);
+                    terminal.print("Progress: " + m + "/" + iterations);
                 }
             }
             if (iterations > 1) {
@@ -411,13 +384,13 @@ public class MainAgent extends Agent {
         }
 
         private void printStats(int[] wins) {
-            System.out.println("\n=== Results after " + iterations + " matches ===");
-            System.out.println(statLine(p1.describe(), wins[1]));
-            System.out.println(statLine(p2.describe(), wins[2]));
-            System.out.println(statLine("No winner", wins[0]));
+            terminal.print("\n=== Results after " + iterations + " matches ===");
+            terminal.print(statLine(p1.describe(), wins[1]));
+            terminal.print(statLine(p2.describe(), wins[2]));
+            terminal.print(statLine("No winner", wins[0]));
             int decided = wins[1] + wins[2];
             if (decided > 0) {
-                System.out.println(String.format("Among decided matches: %s %.1f%% - %s %.1f%%",
+                terminal.print(String.format("Among decided matches: %s %.1f%% - %s %.1f%%",
                         p1.name(), 100.0 * wins[1] / decided, p2.name(), 100.0 * wins[2] / decided));
             }
         }
@@ -434,8 +407,9 @@ public class MainAgent extends Agent {
             p2.onMatchStart(2);
             broadcast("NewMatch#1#2");
 
-            // Circular pool: cards are drawn at random with replacement, so it never runs out
-            List<Card> pool = Rules.buildPool();
+            // Finite pool: all cards are dealt once and removed from the pool when drawn.
+            List<Card> pool = Rules.buildDeck();
+            Collections.shuffle(pool);
             List<Card> hand1 = new ArrayList<>();
             List<Card> hand2 = new ArrayList<>();
             for (int i = 0; i < 5; i++) {
@@ -446,8 +420,15 @@ public class MainAgent extends Agent {
             List<Card> pile2 = new ArrayList<>();
 
             int winner = 0;   // 0 = round limit reached without a winner
+            boolean exhausted = false;
 
             for (int round = 1; round <= MAX_ROUNDS; round++) {
+                if (pool.isEmpty() && hand1.isEmpty() && hand2.isEmpty()) {
+                    say("\nThe deck and both hands are empty: draw.");
+                    exhausted = true;
+                    break;
+                }
+
                 say("\nRound " + round + ":");
 
                 if (!vsHuman) {
@@ -455,33 +436,51 @@ public class MainAgent extends Agent {
                     say(p2.name() + " hand: " + hand2);
                 }
 
-                p1.requestPlay(hand1, pile1, pile2);
-                int i1 = p1.receivePlay(hand1);
+                int i1 = -1;
+                int i2 = -1;
+
+                if (!hand1.isEmpty()) {
+                    p1.requestPlay(hand1, pile1, pile2);
+                    i1 = p1.receivePlay(hand1);
+                }
 
                 say(pileLine(p2, pile2));
                 say(pileLine(p1, pile1));
 
-                p2.requestPlay(hand2, pile2, pile1);
-                int i2 = p2.receivePlay(hand2);
-
-                // The played card is consumed and a new one is drawn
-                Card c1 = hand1.remove(i1);
-                Card c2 = hand2.remove(i2);
-                hand1.add(draw(pool));
-                hand2.add(draw(pool));
-
-                Rules.Result result = Rules.resolve(c1, c2);
-                switch (result) {
-                    case ENEMY: pile1.add(c1); break;
-                    case YOU: pile2.add(c2); break;
-                    default: break;   // tie: both cards are discarded
+                if (!hand2.isEmpty()) {
+                    p2.requestPlay(hand2, pile2, pile1);
+                    i2 = p2.receivePlay(hand2);
                 }
 
-                say("Round " + round + ": " + c1 + " vs " + c2 + " -> " + result);
-                broadcast("Results#" + round + "#" + c1 + "," + c2 + "#" + result);
+                // Played cards are consumed and replaced only while the pool has cards.
+                Card c1 = i1 >= 0 ? hand1.remove(i1) : null;
+                Card c2 = i2 >= 0 ? hand2.remove(i2) : null;
+                if (c1 != null) {
+                    Card replacement = draw(pool);
+                    if (replacement != null) hand1.add(replacement);
+                }
+                if (c2 != null) {
+                    Card replacement = draw(pool);
+                    if (replacement != null) hand2.add(replacement);
+                }
 
-                if (result == Rules.Result.ENEMY && Rules.isWin(pile1)) { winner = 1; break; }
-                if (result == Rules.Result.YOU && Rules.isWin(pile2)) { winner = 2; break; }
+                if (c1 != null && c2 != null) {
+                    Rules.Result result = Rules.resolve(c1, c2);
+                    switch (result) {
+                        case ENEMY: pile1.add(c1); break;
+                        case YOU: pile2.add(c2); break;
+                        default: break;   // tie: both cards are discarded
+                    }
+
+                    say("Round " + round + ": " + c1 + " vs " + c2 + " -> " + result);
+                    broadcast("Results#" + round + "#" + c1 + "," + c2 + "#" + result);
+
+                    if (result == Rules.Result.ENEMY && Rules.isWin(pile1)) { winner = 1; break; }
+                    if (result == Rules.Result.YOU && Rules.isWin(pile2)) { winner = 2; break; }
+                } else {
+                    if (c1 != null) say("Round " + round + ": " + p1.name() + " plays " + c1 + " with no opponent card");
+                    if (c2 != null) say("Round " + round + ": " + p2.name() + " plays " + c2 + " with no opponent card");
+                }
             }
 
             broadcast("MatchOver#" + winner);
@@ -489,7 +488,11 @@ public class MainAgent extends Agent {
             say("\n" + pileLine(p2, pile2));
             say(pileLine(p1, pile1));
             if (winner == 0) {
-                say("No winner after " + MAX_ROUNDS + " rounds");
+                if (exhausted) {
+                    say("Draw: no cards remain");
+                } else {
+                    say("No winner after " + MAX_ROUNDS + " rounds");
+                }
             } else {
                 say("The winner is... " + winnerLabel(winner == 1 ? p1 : p2));
             }
@@ -498,7 +501,7 @@ public class MainAgent extends Agent {
 
         /* MESSAGES */
         private void say(String s) {
-            if (!quiet) System.out.println(s);
+            if (!quiet) terminal.print(s);
         }
         private void broadcast(String content) {
             p1.inform(content);
@@ -533,6 +536,7 @@ public class MainAgent extends Agent {
     }
 
     private Card draw(List<Card> pool) {
-        return pool.get(random.nextInt(pool.size()));
+        if (pool.isEmpty()) return null;
+        return pool.remove(pool.size() - 1);
     }
 }

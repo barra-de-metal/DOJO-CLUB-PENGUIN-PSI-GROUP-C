@@ -13,17 +13,37 @@ public final class Rules {
  
     public enum Result { ENEMY, YOU, TIE }
  
-    // Balanced pool: 3 elements x 4 colors x (1..9 plus one 10) = 120 cards.
-    // Value-10 cards exist, but currently have no special effect (only a high value).
-    public static List<Card> buildPool() {
+
+    public static List<Card> buildDeck() { //here we can build the pool of cards with all the combinations of elements, colors, and values we want
         List<Card> pool = new ArrayList<>();
+        
+
+        /* 
+        // Balanced pool: 3 elements x 4 colors x (1..9 plus one 10) = 120 cards.
+        // Value-10 cards exist, but currently have no special effect (only a high value).
         for (Card.Element e : Card.Element.values()) {
             for (Card.Color c : Card.Color.values()) {
                 for (int v = 1; v <= 10; v++) {
                     pool.add(new Card(e, v, c));
                 }
             }
+        }*/
+
+
+        // Reduced and balanced pool: 36 cards in total.
+        // - 12 cards per Element
+        // - 9 cards per Color
+        // - 4 cards per Value (from 1 to 9)
+        for (Card.Element e : Card.Element.values()) {
+            for (Card.Color c : Card.Color.values()) {
+                // Each (Element, Color) pair receives 3 balanced values
+                for (int k = 0; k < 3; k++) {
+                    int value = ((e.ordinal() + c.ordinal() + k * 3) % 9) + 1;
+                    pool.add(new Card(e, value, c));
+                }
+            }
         }
+
         return pool;
     }
  
