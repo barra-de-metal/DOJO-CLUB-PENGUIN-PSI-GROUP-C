@@ -20,6 +20,10 @@ import javax.swing.JScrollPane;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.JComboBox;
+import javax.swing.JSpinner;
+import javax.swing.SpinnerNumberModel;
+import javax.swing.Timer;
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -35,14 +39,44 @@ import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ForkJoinPool;
+import jade.core.AID;
 
 public class DojoGame {
 
+    /**
+     * Match modes supported by the frontend setup wizard.
+     *
+     * HUMAN_VS_AI mirrors the human participant in MainAgent.
+     * AI_VS_AI mirrors the option to watch two discovered PlayerAgents compete.
+     */
+    private enum MatchMode {
+        HUMAN_VS_AI("Human vs AI"),
+        AI_VS_AI("AI vs AI");
+
+        private final String label;
+
+        MatchMode(String label) {
+            this.label = label;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
+            // Optional integration: if the JADE runtime is on the classpath,
+            // start a frontend bridge and discover any existing PlayerAgents.
+            JadeGameBridge.start();
+            GameEngine engine = new GameEngine();
             JFrame frame = new JFrame("Dojo Club Penguin");
             frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-            frame.setContentPane(new GamePanel(new GameEngine()));
+            frame.setContentPane(new GamePanel(engine));
             frame.pack();
             frame.setLocationRelativeTo(null);   // center of the screen
             frame.setVisible(true);
@@ -94,7 +128,20 @@ public class DojoGame {
      */
     static class GamePanel extends JPanel {
 
-        private final GameEngine engine;
+        private static final int NORMAL_AI_ROUND_DELAY_MS = 500;
+        private static final int FAST_AI_ROUND_DELAY_MS = 35;
+        private static final int NORMAL_NEXT_MATCH_DELAY_MS = 900;
+        private static final int FAST_NEXT_MATCH_DELAY_MS = 100;
+        private static final int FAST_SERIES_THRESHOLD = 10;
+
+        private GameEngine engine;
+        private boolean aiVsAi;
+        private String player1Name;
+        private String player2Name;
+        private MatchMode selectedMode = MatchMode.HUMAN_VS_AI;
+        private GameEngine.Strategy firstStrategy = GameEngine.Strategy.RANDOM;
+        private GameEngine.Strategy secondStrategy = GameEngine.Strategy.RANDOM;
+        private Timer aiTimer;
 
         private final JPanel computerPile = pileRow();
         private final JPanel playerPile = pileRow();
@@ -110,9 +157,52 @@ public class DojoGame {
         private int playerWins = 0;
         private int computerWins = 0;
         private int draws = 0;
+        private int targetMatches = 1;
+        private int completedMatches = 0;
+        private int[] seriesWins = {0, 0, 0};
+        private int autoAdvanceRound = 0;
+        private boolean currentMatchCounted = false;
+        private AID jadeFirstAID;
+        private AID jadeSecondAID;
+        private boolean awaitingExternalPlay = false;
 
         GamePanel(GameEngine engine) {
+            this(engine, false, GameEngine.Strategy.RANDOM, GameEngine.Strategy.RANDOM);
+        }
+
+        /**
+         * Builds the board for a configured match.
+         *
+         * @param engine shared game rules and strategy implementation
+         * @param aiVsAi true when both participants are AI-controlled
+         * @param firstStrategy strategy for the side labelled Player 1
+         * @param secondStrategy strategy for the side labelled Player 2
+         */
+        GamePanel(GameEngine engine, boolean aiVsAi,
+                  GameEngine.Strategy firstStrategy,
+                  GameEngine.Strategy secondStrategy) {
             this.engine = engine;
+            this.aiVsAi = aiVsAi;
+            this.firstStrategy = firstStrategy;
+            this.secondStrategy = secondStrategy;
+            this.selectedMode = aiVsAi ? MatchMode.AI_VS_AI : MatchMode.HUMAN_VS_AI;
+            this.player1Name = "AI " + firstStrategy.getBackendName();
+            this.player2Name = aiVsAi
+                    ? "AI " + secondStrategy.getBackendName()
+                    : "You";
+            buildBoard();
+        }
+
+        /**
+         * Builds or rebuilds the complete board after a configuration dropdown
+         * changes. The setup controls remain visible above the game while the
+         * board layout, participant names, and AI timer are updated together.
+         */
+        private void buildBoard() {
+            if (aiTimer != null) {
+                aiTimer.stop();
+            }
+            removeAll();
             setLayout(new BorderLayout(0, 10));
             setBackground(BACKGROUND);
             setBorder(BorderFactory.createEmptyBorder(14, 14, 14, 14));
@@ -122,19 +212,27 @@ public class DojoGame {
 
             JPanel top = new JPanel(new BorderLayout(0, 10));
             top.setOpaque(false);
-            top.add(scoreBar(), BorderLayout.NORTH);
-            top.add(section("Herbert the polar bear", computerPile), BorderLayout.CENTER);
+            JPanel header = new JPanel();
+            header.setOpaque(false);
+            header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
+            header.add(configurationBar());
+            header.add(Box.createVerticalStrut(4));
+            header.add(scoreBar());
+            top.add(header, BorderLayout.NORTH);
+            top.add(section(player1Name, computerPile), BorderLayout.CENTER);
             add(top, BorderLayout.NORTH);
             add(battleArea(), BorderLayout.CENTER);
 
             JPanel bottom = new JPanel();
             bottom.setOpaque(false);
             bottom.setLayout(new BoxLayout(bottom, BoxLayout.Y_AXIS));
-            bottom.add(section("Your pile", playerPile));
+            bottom.add(section(player2Name + " pile", playerPile));
             bottom.add(Box.createVerticalStrut(10));
 
             hand.setBackground(HAND_AREA);
-            bottom.add(section("Your hand (click a card to play it)", hand));
+            bottom.add(section(aiVsAi
+                    ? "AI hands are played automatically"
+                    : "Your hand (click a card to play it)", hand));
             bottom.add(Box.createVerticalStrut(10));
 
             JButton newGame = new JButton("New game");
@@ -145,27 +243,303 @@ public class DojoGame {
 
             add(bottom, BorderLayout.SOUTH);
             refreshBoard();
+
+            // AI-versus-AI matches are animated with a Swing Timer. The timer is
+            // stopped automatically when the engine reaches a terminal state.
+            // Large series use a short delay so they complete much faster while
+            // still allowing the board to show each round.
+            if (aiVsAi) {
+                int roundDelay = getAIRoundDelay();
+                aiTimer = new Timer(roundDelay, e -> {
+                    if (engine.isOver()) {
+                        aiTimer.stop();
+                    } else {
+                        playAIRound();
+                    }
+                });
+                aiTimer.setInitialDelay(roundDelay);
+                aiTimer.start();
+            }
+        }
+
+        /**
+         * Keeps single matches at the original animation pace, but speeds up
+         * AI series from ten matches onward to avoid long waits.
+         */
+        private int getAIRoundDelay() {
+            return targetMatches >= FAST_SERIES_THRESHOLD
+                    ? FAST_AI_ROUND_DELAY_MS
+                    : NORMAL_AI_ROUND_DELAY_MS;
+        }
+
+        /** Uses a shorter pause between matches when the configured series is large. */
+        private int getNextMatchDelay() {
+            return targetMatches >= FAST_SERIES_THRESHOLD
+                    ? FAST_NEXT_MATCH_DELAY_MS
+                    : NORMAL_NEXT_MATCH_DELAY_MS;
+        }
+
+        /**
+         * Creates the in-game match configuration controls.
+         *
+         * Mode and strategy selections are kept in Swing dropdowns above the board,
+         * so the game window never has to be closed or replaced by a setup dialog.
+         * Applying a configuration creates a fresh engine and resets the match state.
+         */
+        private void fillAgentChoices(JComboBox<Object> box,
+                                      GameEngine.Strategy selectedStrategy) {
+            for (GameEngine.Strategy strategy : GameEngine.Strategy.values()) {
+                box.addItem(strategy);
+            }
+            for (JadeGameBridge.DiscoveredAgent agent :
+                    JadeGameBridge.getDiscoveredAgents()) {
+                box.addItem(agent);
+            }
+            selectAgentChoice(box, selectedStrategy);
+        }
+
+        /** Selects a local enum by strategy name, if no JADE agent was selected. */
+        private void selectAgentChoice(JComboBox<Object> box,
+                                       GameEngine.Strategy strategy) {
+            for (int i = 0; i < box.getItemCount(); i++) {
+                Object item = box.getItemAt(i);
+                if (item instanceof GameEngine.Strategy
+                        && item == strategy) {
+                    box.setSelectedIndex(i);
+                    return;
+                }
+            }
+        }
+
+        /** Converts a discovered JADE strategy name to the local engine enum. */
+        private GameEngine.Strategy strategyFromChoice(Object choice) {
+            if (choice instanceof GameEngine.Strategy) {
+                return (GameEngine.Strategy) choice;
+            }
+            if (choice instanceof JadeGameBridge.DiscoveredAgent) {
+                JadeGameBridge.DiscoveredAgent agent =
+                        (JadeGameBridge.DiscoveredAgent) choice;
+                for (GameEngine.Strategy strategy : GameEngine.Strategy.values()) {
+                    if (strategy.getBackendName().equalsIgnoreCase(agent.strategy)) {
+                        return strategy;
+                    }
+                }
+            }
+            return GameEngine.Strategy.RANDOM;
+        }
+
+        /** Returns a real JADE agent AID for a discovered dropdown choice. */
+        private AID aidFromChoice(Object choice) {
+            if (choice instanceof JadeGameBridge.DiscoveredAgent) {
+                return ((JadeGameBridge.DiscoveredAgent) choice).aid;
+            }
+            return null;
+        }
+
+        private JPanel configurationBar() {
+            JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+            bar.setOpaque(false);
+
+            JComboBox<MatchMode> modeBox = new JComboBox<>(MatchMode.values());
+            JComboBox<Object> firstBox = new JComboBox<>();
+            JComboBox<Object> secondBox = new JComboBox<>();
+            fillAgentChoices(firstBox, firstStrategy);
+            fillAgentChoices(secondBox, secondStrategy);
+            JSpinner matchesSpinner = new JSpinner(
+                    new SpinnerNumberModel(targetMatches, 1, 1000000, 1));
+            JButton apply = new JButton("Apply");
+
+            modeBox.setSelectedItem(selectedMode);
+            selectAgentChoice(firstBox, firstStrategy);
+            selectAgentChoice(secondBox, secondStrategy);
+            secondBox.setEnabled(selectedMode == MatchMode.AI_VS_AI);
+
+            modeBox.addActionListener(e ->
+                    secondBox.setEnabled(modeBox.getSelectedItem() == MatchMode.AI_VS_AI));
+            apply.addActionListener(e -> {
+                selectedMode = (MatchMode) modeBox.getSelectedItem();
+                firstStrategy = strategyFromChoice(firstBox.getSelectedItem());
+                secondStrategy = strategyFromChoice(secondBox.getSelectedItem());
+                jadeFirstAID = aidFromChoice(firstBox.getSelectedItem());
+                jadeSecondAID = aidFromChoice(secondBox.getSelectedItem());
+
+                aiVsAi = selectedMode == MatchMode.AI_VS_AI;
+                player1Name = "AI " + firstStrategy.getBackendName();
+                player2Name = aiVsAi
+                        ? "AI " + secondStrategy.getBackendName()
+                        : "You";
+                targetMatches = ((Number) matchesSpinner.getValue()).intValue();
+
+                engine = new GameEngine(
+                        new java.util.Random(),
+                        firstStrategy,
+                        aiVsAi ? secondStrategy : GameEngine.Strategy.RANDOM);
+                gameNumber = 1;
+                playerWins = 0;
+                computerWins = 0;
+                draws = 0;
+                completedMatches = 0;
+                seriesWins = new int[] {0, 0, 0};
+                currentMatchCounted = false;
+                awaitingExternalPlay = false;
+                computerSlot.removeAll();
+                playerSlot.removeAll();
+                roundLabel.setText("Round 0");
+                resultLabel.setText(aiVsAi
+                        ? "AI match started"
+                        : "Pick a card to start!");
+                buildBoard();
+            });
+
+            bar.add(new JLabel("Mode"));
+            bar.add(modeBox);
+            bar.add(new JLabel("Player 1"));
+            bar.add(firstBox);
+            bar.add(new JLabel("Player 2"));
+            bar.add(secondBox);
+            bar.add(new JLabel("Matches"));
+            bar.add(matchesSpinner);
+            bar.add(apply);
+            return bar;
         }
 
         // ------------------------------------------------------------- actions
 
         void startNewGame() {
+            if (aiTimer != null) {
+                aiTimer.stop();
+            }
+            awaitingExternalPlay = false;
             if (engine.getRound() > 0) {
                 gameNumber++;   // only count a new game if the last one was actually played
             }
             engine.newGame();
+            currentMatchCounted = false;
             computerSlot.removeAll();
             playerSlot.removeAll();
             resultLabel.setText("Pick a card to start!");
             refreshBoard();
+            if (aiVsAi) {
+                aiTimer.restart();
+            }
+        }
+
+        /**
+         * Schedules the next match in a configured series. AI-versus-AI matches
+         * advance automatically; human matches require the existing New game button.
+         * A final match leaves the board in its completed state and prints totals.
+         */
+        private void scheduleNextMatch() {
+            if (completedMatches >= targetMatches) {
+                if (aiTimer != null) aiTimer.stop();
+                return;
+            }
+            if (aiVsAi) {
+                if (autoAdvanceRound == 0) {
+                    autoAdvanceRound++;
+                    Timer next = new Timer(getNextMatchDelay(), e -> {
+                        autoAdvanceRound = 0;
+                        if (engine.isOver() && completedMatches < targetMatches) {
+                            gameNumber++;
+                            engine.newGame();
+                            currentMatchCounted = false;
+                            computerSlot.removeAll();
+                            playerSlot.removeAll();
+                            resultLabel.setText("AI match " + (completedMatches + 1)
+                                    + "/" + targetMatches + " started");
+                            refreshBoard();
+                            if (aiTimer != null) aiTimer.restart();
+                        }
+                    });
+                    next.setRepeats(false);
+                    next.start();
+                }
+            }
+        }
+
+        /**
+         * Executes one complete round in AI-versus-AI mode. The engine receives
+         * no human card index and asks both configured strategies to select a card.
+         * The board rendering is shared with human-versus-AI play.
+         */
+        void playAIRound() {
+            if (engine.isOver() || awaitingExternalPlay) {
+                return;
+            }
+            JadeGameBridge bridge = JadeGameBridge.getInstance();
+            if (bridge != null && jadeFirstAID != null && jadeSecondAID != null) {
+                awaitingExternalPlay = true;
+                resultLabel.setText("Waiting for both JADE agents...");
+                Executor executor = ForkJoinPool.commonPool();
+                CompletableFuture<Integer> first = bridge.requestPlay(
+                        jadeFirstAID,
+                        engine.getComputerHand(),
+                        engine.getComputerPile(),
+                        engine.getPlayerPile(),
+                        executor);
+                CompletableFuture<Integer> second = bridge.requestPlay(
+                        jadeSecondAID,
+                        engine.getPlayerHand(),
+                        engine.getPlayerPile(),
+                        engine.getComputerPile(),
+                        executor);
+                CompletableFuture.allOf(first, second).thenRun(() ->
+                        SwingUtilities.invokeLater(() -> {
+                            if (engine.isOver()) return;
+                            int firstIndex = first.join();
+                            int secondIndex = second.join();
+                            if (firstIndex < 0 || firstIndex >= engine.getComputerHand().size()) {
+                                firstIndex = 0;
+                            }
+                            if (secondIndex < 0 || secondIndex >= engine.getPlayerHand().size()) {
+                                secondIndex = 0;
+                            }
+                            awaitingExternalPlay = false;
+                            displayRoundResult(engine.resolveRound(firstIndex, secondIndex));
+                        }));
+                return;
+            }
+            GameEngine.RoundResult r = engine.playAIRound();
+            displayRoundResult(r);
         }
 
         void playCard(int index) {
             if (engine.isOver()) {
                 return;
             }
+            JadeGameBridge bridge = JadeGameBridge.getInstance();
+            if (bridge != null && jadeFirstAID != null && !awaitingExternalPlay) {
+                awaitingExternalPlay = true;
+                resultLabel.setText("Waiting for JADE agent...");
+                CompletableFuture<Integer> computerChoice = bridge.requestPlay(
+                        jadeFirstAID,
+                        engine.getComputerHand(),
+                        engine.getComputerPile(),
+                        engine.getPlayerPile(),
+                        ForkJoinPool.commonPool());
+                computerChoice.thenAccept(computerIndex ->
+                        SwingUtilities.invokeLater(() -> {
+                            if (engine.isOver()) return;
+                            int safeIndex = computerIndex;
+                            if (safeIndex < 0
+                                    || safeIndex >= engine.getComputerHand().size()) {
+                                safeIndex = 0;
+                            }
+                            awaitingExternalPlay = false;
+                            displayRoundResult(engine.resolveRound(safeIndex, index));
+                        }));
+                return;
+            }
             GameEngine.RoundResult r = engine.playRound(index);
+            displayRoundResult(r);
+        }
 
+        /**
+         * Updates the battle slots and result text from a shared RoundResult.
+         * Centralizing this rendering prevents human and AI match modes from
+         * interpreting round outcomes differently.
+         */
+        private void displayRoundResult(GameEngine.RoundResult r) {
             computerSlot.removeAll();
             playerSlot.removeAll();
             computerSlot.add(new CardView(r.computerCard, CardView.BIG));
@@ -174,19 +548,39 @@ public class DojoGame {
             String message;
             switch (r.result) {
                 case YOU:   message = "You win the round!"; break;
-                case ENEMY: message = "Herbert wins the round"; break;
+                case ENEMY: message = player1Name + " wins the round"; break;
                 default:    message = "Tie!"; break;
+            }
+            if (aiVsAi) {
+                switch (r.result) {
+                    case YOU:   message = player2Name + " wins the round!"; break;
+                    case ENEMY: message = player1Name + " wins the round!"; break;
+                    default:    message = "Tie!"; break;
+                }
             }
             if (engine.isOver()) {
                 if (engine.getWinner() == GameEngine.PLAYER) {
                     playerWins++;
-                    message = "You win the match!";
+                    seriesWins[2]++;
+                    message = aiVsAi
+                            ? player2Name + " wins the match!"
+                            : "You win the match!";
                 } else if (engine.getWinner() == GameEngine.COMPUTER) {
                     computerWins++;
-                    message = "Herbert wins the match...";
+                    seriesWins[1]++;
+                    message = player1Name + " wins the match...";
                 } else {
                     draws++;
-                    message = "No winner after " + GameEngine.MAX_ROUNDS + " rounds";
+                    seriesWins[0]++;
+                    message = engine.isExhausted()
+                            ? "Draw: the deck and both hands are empty"
+                            : "No winner after " + GameEngine.MAX_ROUNDS + " rounds";
+                }
+                engine.onMatchOver(engine.getWinner());
+                if (!currentMatchCounted) {
+                    currentMatchCounted = true;
+                    completedMatches++;
+                    scheduleNextMatch();
                 }
                 message = "<html><center>" + message + "<br>Press New game to play again</center></html>";
             }
@@ -198,9 +592,19 @@ public class DojoGame {
 
         /** Redraws the round number, both piles and your hand. */
         private void refreshBoard() {
-            String score = "Game " + gameNumber + "     |     You " + playerWins + "  -  " + computerWins + " Herbert";
+            String score = "Game " + gameNumber + "     |     "
+                    + player2Name + " " + playerWins
+                    + "  -  " + computerWins + " " + player1Name;
             if (draws > 0) {
                 score += "  (" + draws + (draws == 1 ? " draw)" : " draws)");
+            }
+            if (targetMatches > 1) {
+                score += "     |     Series " + completedMatches + "/" + targetMatches;
+                if (completedMatches == targetMatches) {
+                    score += "     |     Totals: " + player1Name + " " + seriesWins[1]
+                            + " - " + seriesWins[2] + " " + player2Name
+                            + ", draws " + seriesWins[0];
+                }
             }
             scoreLabel.setText(score);
             roundLabel.setText("Round " + engine.getRound());
@@ -211,7 +615,7 @@ public class DojoGame {
             List<Card> cards = engine.getPlayerHand();
             for (int i = 0; i < cards.size(); i++) {
                 CardView view = new CardView(cards.get(i), CardView.MEDIUM);
-                if (engine.isOver()) {
+                if (engine.isOver() || aiVsAi) {
                     view.setFaded(true);   // greyed out: the match is finished
                 } else {
                     final int index = i;
@@ -237,7 +641,7 @@ public class DojoGame {
             }
         }
 
-        /** Dark bar at the very top: "Game 3  |  You 2 - 0 Herbert" */
+        /** Dark bar at the very top: match number and accumulated player scores. */
         private JPanel scoreBar() {
             JPanel bar = new JPanel(new BorderLayout());
             bar.setBackground(new Color(0x5D4037));
@@ -256,9 +660,9 @@ public class DojoGame {
 
             JPanel duel = new JPanel(new FlowLayout(FlowLayout.CENTER, 24, 0));
             duel.setOpaque(false);
-            duel.add(namedSlot("Herbert", computerSlot));
+            duel.add(namedSlot(player1Name, computerSlot));
             duel.add(label("VS", 24, true, TEXT));
-            duel.add(namedSlot("You", playerSlot));
+            duel.add(namedSlot(player2Name, playerSlot));
 
             area.setBorder(BorderFactory.createEmptyBorder(16, 0, 16, 0));
             area.add(Box.createVerticalGlue());
