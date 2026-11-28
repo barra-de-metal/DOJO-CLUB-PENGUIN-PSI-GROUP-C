@@ -16,6 +16,7 @@ import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JOptionPane;
 import javax.swing.JScrollPane;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.SwingConstants;
@@ -38,10 +39,9 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executor;
-import java.util.concurrent.ForkJoinPool;
 import jade.core.AID;
 
 public class DojoGame {
@@ -70,8 +70,7 @@ public class DojoGame {
 
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
-            // Optional integration: if the JADE runtime is on the classpath,
-            // start a frontend bridge and discover any existing PlayerAgents.
+            // Start the JADE bridge; matches require registered backend agents and MainAgent.
             JadeGameBridge.start();
             GameEngine engine = new GameEngine();
             JFrame frame = new JFrame("Dojo Club Penguin");
@@ -149,7 +148,8 @@ public class DojoGame {
         private final JPanel computerSlot = cardSlot();
         private final JPanel playerSlot = cardSlot();
         private final JLabel roundLabel = label("Round 0", 14, false, SUBTEXT);
-        private final JLabel resultLabel = label("Pick a card to start!", 18, true, TEXT);
+        private final JLabel resultLabel =
+                label("Select backend agents and click Apply.", 18, true, TEXT);
         private final JLabel scoreLabel = label("", 16, true, Color.WHITE);
 
         // Counted across games, while the window stays open
@@ -165,6 +165,13 @@ public class DojoGame {
         private AID jadeFirstAID;
         private AID jadeSecondAID;
         private boolean awaitingExternalPlay = false;
+        private boolean mainAgentMode = false;
+        private boolean remoteSeriesActive = false;
+        private String remoteSession;
+        private int remoteMatchNumber;
+        private int remoteRoundNumber;
+        private final JadeGameBridge.GuiEventListener mainAgentListener =
+                content -> SwingUtilities.invokeLater(() -> handleMainAgentEvent(content));
 
         GamePanel(GameEngine engine) {
             this(engine, false, GameEngine.Strategy.RANDOM, GameEngine.Strategy.RANDOM);
@@ -186,10 +193,12 @@ public class DojoGame {
             this.firstStrategy = firstStrategy;
             this.secondStrategy = secondStrategy;
             this.selectedMode = aiVsAi ? MatchMode.AI_VS_AI : MatchMode.HUMAN_VS_AI;
-            this.player1Name = "AI " + firstStrategy.getBackendName();
+            this.player1Name = "Backend agent";
             this.player2Name = aiVsAi
-                    ? "AI " + secondStrategy.getBackendName()
+                    ? "Backend agent 2"
                     : "You";
+            engine.beginExternalMatch();
+            JadeGameBridge.addGuiEventListener(mainAgentListener);
             buildBoard();
         }
 
@@ -206,9 +215,9 @@ public class DojoGame {
             setLayout(new BorderLayout(0, 10));
             setBackground(BACKGROUND);
             setBorder(BorderFactory.createEmptyBorder(14, 14, 14, 14));
-            // keep the result text area a fixed size so the layout doesn't jump around
-            resultLabel.setPreferredSize(new Dimension(520, 52));
-            resultLabel.setMaximumSize(new Dimension(520, 52));
+            // Reserve enough height for the full three-line series summary without layout jumps.
+            resultLabel.setPreferredSize(new Dimension(520, 76));
+            resultLabel.setMaximumSize(new Dimension(520, 76));
 
             JPanel top = new JPanel(new BorderLayout(0, 10));
             top.setOpaque(false);
@@ -248,7 +257,7 @@ public class DojoGame {
             // stopped automatically when the engine reaches a terminal state.
             // Large series use a short delay so they complete much faster while
             // still allowing the board to show each round.
-            if (aiVsAi) {
+            if (aiVsAi && !mainAgentMode) {
                 int roundDelay = getAIRoundDelay();
                 aiTimer = new Timer(roundDelay, e -> {
                     if (engine.isOver()) {
@@ -282,33 +291,38 @@ public class DojoGame {
         /**
          * Creates the in-game match configuration controls.
          *
-         * Mode and strategy selections are kept in Swing dropdowns above the board,
-         * so the game window never has to be closed or replaced by a setup dialog.
-         * Applying a configuration creates a fresh engine and resets the match state.
+         * Mode and registered backend-agent selections stay in dropdowns above the
+         * board. Applying a valid configuration starts a fresh MainAgent-owned series.
          */
-        private void fillAgentChoices(JComboBox<Object> box,
-                                      GameEngine.Strategy selectedStrategy) {
-            for (GameEngine.Strategy strategy : GameEngine.Strategy.values()) {
-                box.addItem(strategy);
-            }
-            for (JadeGameBridge.DiscoveredAgent agent :
-                    JadeGameBridge.getDiscoveredAgents()) {
-                box.addItem(agent);
-            }
-            selectAgentChoice(box, selectedStrategy);
+        private void fillAgentChoices(JComboBox<Object> box) {
+            refreshAgentChoices(box, null);
         }
 
-        /** Selects a local enum by strategy name, if no JADE agent was selected. */
-        private void selectAgentChoice(JComboBox<Object> box,
-                                       GameEngine.Strategy strategy) {
-            for (int i = 0; i < box.getItemCount(); i++) {
-                Object item = box.getItemAt(i);
-                if (item instanceof GameEngine.Strategy
-                        && item == strategy) {
-                    box.setSelectedIndex(i);
-                    return;
+        /** Rebuilds a choice list using registered backend agents only. */
+        private void refreshAgentChoices(JComboBox<Object> box, Object previousChoice) {
+            box.removeAllItems();
+            List<JadeGameBridge.DiscoveredAgent> agents =
+                    JadeGameBridge.getDiscoveredAgents();
+            if (agents.isEmpty()) {
+                box.addItem("No backend agents found");
+                return;
+            }
+
+            for (JadeGameBridge.DiscoveredAgent agent : agents) {
+                box.addItem(agent);
+            }
+            if (previousChoice instanceof JadeGameBridge.DiscoveredAgent) {
+                AID previousAID = ((JadeGameBridge.DiscoveredAgent) previousChoice).aid;
+                for (int i = 0; i < box.getItemCount(); i++) {
+                    Object item = box.getItemAt(i);
+                    if (item instanceof JadeGameBridge.DiscoveredAgent
+                            && ((JadeGameBridge.DiscoveredAgent) item).aid.equals(previousAID)) {
+                        box.setSelectedIndex(i);
+                        return;
+                    }
                 }
             }
+            if (box.getSelectedIndex() < 0) box.setSelectedIndex(0);
         }
 
         /** Converts a discovered JADE strategy name to the local engine enum. */
@@ -336,6 +350,39 @@ public class DojoGame {
             return null;
         }
 
+        private String nameFromChoice(Object choice, GameEngine.Strategy fallback) {
+            if (choice instanceof JadeGameBridge.DiscoveredAgent) {
+                return ((JadeGameBridge.DiscoveredAgent) choice).name;
+            }
+            return "AI " + fallback.getBackendName();
+        }
+
+        /**
+         * Starts a backend-owned match series. The local engine is only a display
+         * model in this mode; MainAgent deals cards and determines every result.
+         */
+        private void startRemoteSeries() {
+            JadeGameBridge bridge = JadeGameBridge.getInstance();
+            if (bridge == null) {
+                resultLabel.setText("JADE bridge is unavailable");
+                refreshBoard();
+                return;
+            }
+            try {
+                engine.beginExternalMatch();
+                remoteSession = bridge.startMainAgentSeries(
+                        !aiVsAi, jadeFirstAID, jadeSecondAID, targetMatches);
+                remoteSeriesActive = true;
+                awaitingExternalPlay = false;
+                resultLabel.setText("Waiting for MainAgent...");
+                refreshBoard();
+            } catch (RuntimeException e) {
+                remoteSeriesActive = false;
+                resultLabel.setText("Unable to start MainAgent series: " + e.getMessage());
+                refreshBoard();
+            }
+        }
+
         private JPanel configurationBar() {
             JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
             bar.setOpaque(false);
@@ -343,30 +390,70 @@ public class DojoGame {
             JComboBox<MatchMode> modeBox = new JComboBox<>(MatchMode.values());
             JComboBox<Object> firstBox = new JComboBox<>();
             JComboBox<Object> secondBox = new JComboBox<>();
-            fillAgentChoices(firstBox, firstStrategy);
-            fillAgentChoices(secondBox, secondStrategy);
+            fillAgentChoices(firstBox);
+            fillAgentChoices(secondBox);
             JSpinner matchesSpinner = new JSpinner(
                     new SpinnerNumberModel(targetMatches, 1, 1000000, 1));
+            JButton refreshAgents = new JButton("Refresh agents");
             JButton apply = new JButton("Apply");
 
             modeBox.setSelectedItem(selectedMode);
-            selectAgentChoice(firstBox, firstStrategy);
-            selectAgentChoice(secondBox, secondStrategy);
             secondBox.setEnabled(selectedMode == MatchMode.AI_VS_AI);
 
             modeBox.addActionListener(e ->
                     secondBox.setEnabled(modeBox.getSelectedItem() == MatchMode.AI_VS_AI));
+            refreshAgents.addActionListener(e -> {
+                Object previousFirst = firstBox.getSelectedItem();
+                Object previousSecond = secondBox.getSelectedItem();
+                JadeGameBridge.requestDiscoveryRefresh();
+                Timer refreshTimer = new Timer(150, event -> {
+                    refreshAgentChoices(firstBox, previousFirst);
+                    refreshAgentChoices(secondBox, previousSecond);
+                    ((Timer) event.getSource()).stop();
+                });
+                refreshTimer.setRepeats(false);
+                refreshTimer.start();
+            });
             apply.addActionListener(e -> {
-                selectedMode = (MatchMode) modeBox.getSelectedItem();
-                firstStrategy = strategyFromChoice(firstBox.getSelectedItem());
-                secondStrategy = strategyFromChoice(secondBox.getSelectedItem());
-                jadeFirstAID = aidFromChoice(firstBox.getSelectedItem());
-                jadeSecondAID = aidFromChoice(secondBox.getSelectedItem());
+                if (mainAgentMode && remoteSeriesActive) {
+                    JOptionPane.showMessageDialog(this,
+                            "Wait for the current MainAgent series to finish before changing settings.",
+                            "Series in progress", JOptionPane.INFORMATION_MESSAGE);
+                    return;
+                }
 
-                aiVsAi = selectedMode == MatchMode.AI_VS_AI;
-                player1Name = "AI " + firstStrategy.getBackendName();
+                MatchMode requestedMode = (MatchMode) modeBox.getSelectedItem();
+                Object firstChoice = firstBox.getSelectedItem();
+                Object secondChoice = secondBox.getSelectedItem();
+                boolean firstIsJadeAgent =
+                        firstChoice instanceof JadeGameBridge.DiscoveredAgent;
+                boolean secondIsJadeAgent =
+                        secondChoice instanceof JadeGameBridge.DiscoveredAgent;
+                boolean requestedAiVsAi = requestedMode == MatchMode.AI_VS_AI;
+                if (!firstIsJadeAgent || (requestedAiVsAi && !secondIsJadeAgent)) {
+                    JOptionPane.showMessageDialog(this,
+                            "Select registered backend PlayerAgents. Start the JADE backend, then press Refresh agents.",
+                            "Backend agents required", JOptionPane.WARNING_MESSAGE);
+                    return;
+                }
+                if (requestedAiVsAi
+                        && aidFromChoice(firstChoice).equals(aidFromChoice(secondChoice))) {
+                    JOptionPane.showMessageDialog(this,
+                            "Select two different backend PlayerAgents for AI vs AI.",
+                            "Duplicate agent selection", JOptionPane.WARNING_MESSAGE);
+                    return;
+                }
+
+                selectedMode = requestedMode;
+                aiVsAi = requestedAiVsAi;
+                mainAgentMode = true;
+                jadeFirstAID = aidFromChoice(firstChoice);
+                jadeSecondAID = aiVsAi ? aidFromChoice(secondChoice) : null;
+                firstStrategy = strategyFromChoice(firstChoice);
+                secondStrategy = strategyFromChoice(secondChoice);
+                player1Name = nameFromChoice(firstChoice, firstStrategy);
                 player2Name = aiVsAi
-                        ? "AI " + secondStrategy.getBackendName()
+                        ? nameFromChoice(secondChoice, secondStrategy)
                         : "You";
                 targetMatches = ((Number) matchesSpinner.getValue()).intValue();
 
@@ -382,13 +469,24 @@ public class DojoGame {
                 seriesWins = new int[] {0, 0, 0};
                 currentMatchCounted = false;
                 awaitingExternalPlay = false;
+                remoteSeriesActive = false;
+                remoteMatchNumber = 0;
+                remoteRoundNumber = 0;
                 computerSlot.removeAll();
                 playerSlot.removeAll();
                 roundLabel.setText("Round 0");
-                resultLabel.setText(aiVsAi
-                        ? "AI match started"
-                        : "Pick a card to start!");
+                engine.beginExternalMatch();
+                resultLabel.setText("Connecting to MainAgent...");
                 buildBoard();
+                if (JadeGameBridge.getMainAgentAID() == null) {
+                    JOptionPane.showMessageDialog(this,
+                            "The MainAgent controller has not been discovered. Start it, refresh agents, and try again.",
+                            "MainAgent unavailable", JOptionPane.ERROR_MESSAGE);
+                    resultLabel.setText("MainAgent unavailable - refresh agents to retry.");
+                    refreshBoard();
+                    return;
+                }
+                startRemoteSeries();
             });
 
             bar.add(new JLabel("Mode"));
@@ -399,6 +497,7 @@ public class DojoGame {
             bar.add(secondBox);
             bar.add(new JLabel("Matches"));
             bar.add(matchesSpinner);
+            bar.add(refreshAgents);
             bar.add(apply);
             return bar;
         }
@@ -406,22 +505,23 @@ public class DojoGame {
         // ------------------------------------------------------------- actions
 
         void startNewGame() {
-            if (aiTimer != null) {
-                aiTimer.stop();
+            if (!mainAgentMode) {
+                resultLabel.setText("Select backend agents and click Apply first.");
+                refreshBoard();
+                return;
             }
-            awaitingExternalPlay = false;
-            if (engine.getRound() > 0) {
-                gameNumber++;   // only count a new game if the last one was actually played
+            if (remoteSeriesActive) {
+                resultLabel.setText("The MainAgent series is still running.");
+                return;
             }
-            engine.newGame();
+            gameNumber = 1;
+            playerWins = 0;
+            computerWins = 0;
+            draws = 0;
+            completedMatches = 0;
+            seriesWins = new int[] {0, 0, 0};
             currentMatchCounted = false;
-            computerSlot.removeAll();
-            playerSlot.removeAll();
-            resultLabel.setText("Pick a card to start!");
-            refreshBoard();
-            if (aiVsAi) {
-                aiTimer.restart();
-            }
+            startRemoteSeries();
         }
 
         /**
@@ -463,40 +563,7 @@ public class DojoGame {
          * The board rendering is shared with human-versus-AI play.
          */
         void playAIRound() {
-            if (engine.isOver() || awaitingExternalPlay) {
-                return;
-            }
-            JadeGameBridge bridge = JadeGameBridge.getInstance();
-            if (bridge != null && jadeFirstAID != null && jadeSecondAID != null) {
-                awaitingExternalPlay = true;
-                resultLabel.setText("Waiting for both JADE agents...");
-                Executor executor = ForkJoinPool.commonPool();
-                CompletableFuture<Integer> first = bridge.requestPlay(
-                        jadeFirstAID,
-                        engine.getComputerHand(),
-                        engine.getComputerPile(),
-                        engine.getPlayerPile(),
-                        executor);
-                CompletableFuture<Integer> second = bridge.requestPlay(
-                        jadeSecondAID,
-                        engine.getPlayerHand(),
-                        engine.getPlayerPile(),
-                        engine.getComputerPile(),
-                        executor);
-                CompletableFuture.allOf(first, second).thenRun(() ->
-                        SwingUtilities.invokeLater(() -> {
-                            if (engine.isOver()) return;
-                            int firstIndex = first.join();
-                            int secondIndex = second.join();
-                            if (firstIndex < 0 || firstIndex >= engine.getComputerHand().size()) {
-                                firstIndex = 0;
-                            }
-                            if (secondIndex < 0 || secondIndex >= engine.getPlayerHand().size()) {
-                                secondIndex = 0;
-                            }
-                            awaitingExternalPlay = false;
-                            displayRoundResult(engine.resolveRound(firstIndex, secondIndex));
-                        }));
+            if (mainAgentMode || engine.isOver()) {
                 return;
             }
             GameEngine.RoundResult r = engine.playAIRound();
@@ -504,34 +571,187 @@ public class DojoGame {
         }
 
         void playCard(int index) {
-            if (engine.isOver()) {
+            if (!mainAgentMode) {
+                resultLabel.setText("Select backend agents and click Apply first.");
+                refreshBoard();
+                return;
+            }
+            if (engine.isOver() || awaitingExternalPlay) {
                 return;
             }
             JadeGameBridge bridge = JadeGameBridge.getInstance();
-            if (bridge != null && jadeFirstAID != null && !awaitingExternalPlay) {
-                awaitingExternalPlay = true;
-                resultLabel.setText("Waiting for JADE agent...");
-                CompletableFuture<Integer> computerChoice = bridge.requestPlay(
-                        jadeFirstAID,
-                        engine.getComputerHand(),
-                        engine.getComputerPile(),
-                        engine.getPlayerPile(),
-                        ForkJoinPool.commonPool());
-                computerChoice.thenAccept(computerIndex ->
-                        SwingUtilities.invokeLater(() -> {
-                            if (engine.isOver()) return;
-                            int safeIndex = computerIndex;
-                            if (safeIndex < 0
-                                    || safeIndex >= engine.getComputerHand().size()) {
-                                safeIndex = 0;
-                            }
-                            awaitingExternalPlay = false;
-                            displayRoundResult(engine.resolveRound(safeIndex, index));
-                        }));
+            if (bridge == null || remoteSession == null) {
+                resultLabel.setText("The MainAgent connection is unavailable.");
                 return;
             }
-            GameEngine.RoundResult r = engine.playRound(index);
-            displayRoundResult(r);
+            awaitingExternalPlay = true;
+            resultLabel.setText("Waiting for MainAgent...");
+            try {
+                bridge.submitHumanPlay(
+                        remoteSession, remoteMatchNumber, remoteRoundNumber, index);
+            } catch (RuntimeException e) {
+                awaitingExternalPlay = false;
+                resultLabel.setText("Unable to submit play: " + e.getMessage());
+            }
+            refreshBoard();
+        }
+
+        /**
+         * Applies an event emitted by MainAgent. These events are authoritative:
+         * the frontend only updates its display model and never resolves a remote
+         * round independently.
+         */
+        private void handleMainAgentEvent(String content) {
+            if (content == null) return;
+            String[] parts = content.split("#", -1);
+            if (parts.length < 2) return;
+            if (!parts[1].isEmpty()
+                    && (remoteSession == null || !remoteSession.equals(parts[1]))) {
+                return;
+            }
+
+            try {
+                switch (parts[0]) {
+                    case "GUI_SERIES_STARTED":
+                        if (parts.length != 5) return;
+                        targetMatches = Integer.parseInt(parts[2]);
+                        player1Name = parts[3];
+                        player2Name = parts[4];
+                        remoteSeriesActive = true;
+                        refreshBoard();
+                        break;
+
+                    case "GUI_MATCH_STARTED":
+                        if (parts.length != 6) return;
+                        remoteMatchNumber = Integer.parseInt(parts[2]);
+                        gameNumber = remoteMatchNumber;
+                        currentMatchCounted = false;
+                        engine.beginExternalMatch();
+                        computerSlot.removeAll();
+                        playerSlot.removeAll();
+                        resultLabel.setText("Match " + parts[2] + "/" + parts[3] + " started");
+                        refreshBoard();
+                        break;
+
+                    case "GUI_TURN":
+                        if (parts.length != 7) return;
+                        remoteMatchNumber = Integer.parseInt(parts[2]);
+                        remoteRoundNumber = Integer.parseInt(parts[3]);
+                        engine.applyExternalTurn(
+                                parseCards(parts[4]),
+                                parseCards(parts[5]),
+                                parseCards(parts[6]),
+                                remoteRoundNumber);
+                        awaitingExternalPlay = false;
+                        resultLabel.setText("Your turn - choose a card");
+                        refreshBoard();
+                        break;
+
+                    case "GUI_ROUND":
+                        if (parts.length != 13) return;
+                        remoteMatchNumber = Integer.parseInt(parts[2]);
+                        remoteRoundNumber = Integer.parseInt(parts[3]);
+                        Card computerCard = parseOptionalCard(parts[4]);
+                        Card playerCard = parseOptionalCard(parts[5]);
+                        Rules.Result result = "NONE".equals(parts[6])
+                                ? null : Rules.Result.valueOf(parts[6]);
+                        GameEngine.RoundResult round = engine.applyExternalRound(
+                                remoteRoundNumber,
+                                computerCard,
+                                playerCard,
+                                result,
+                                parseCards(parts[9]),
+                                parseCards(parts[7]),
+                                parseCards(parts[8]),
+                                Boolean.parseBoolean(parts[10]),
+                                Integer.parseInt(parts[11]),
+                                Boolean.parseBoolean(parts[12]));
+                        awaitingExternalPlay = false;
+                        displayRoundResult(round);
+                        break;
+
+                    case "GUI_PROGRESS":
+                        if (parts.length != 7) return;
+                        completedMatches = Integer.parseInt(parts[2]);
+                        targetMatches = Integer.parseInt(parts[3]);
+                        seriesWins = new int[] {
+                                Integer.parseInt(parts[4]),
+                                Integer.parseInt(parts[5]),
+                                Integer.parseInt(parts[6])
+                        };
+                        draws = seriesWins[0];
+                        computerWins = seriesWins[1];
+                        playerWins = seriesWins[2];
+                        refreshBoard();
+                        break;
+
+                    case "GUI_SERIES_DONE":
+                        if (parts.length != 6) return;
+                        completedMatches = Integer.parseInt(parts[2]);
+                        targetMatches = completedMatches;
+                        seriesWins = new int[] {
+                                Integer.parseInt(parts[3]),
+                                Integer.parseInt(parts[4]),
+                                Integer.parseInt(parts[5])
+                        };
+                        draws = seriesWins[0];
+                        computerWins = seriesWins[1];
+                        playerWins = seriesWins[2];
+                        remoteSeriesActive = false;
+                        awaitingExternalPlay = false;
+                        int decided = playerWins + computerWins;
+                        String stats = decided == 0
+                                ? "No decided matches"
+                                : String.format("Decided matches: %s %.1f%% - %s %.1f%%",
+                                        player1Name, 100.0 * computerWins / decided,
+                                        player2Name, 100.0 * playerWins / decided);
+                        resultLabel.setText("<html><center>Series complete: "
+                                + completedMatches + " matches<br>"
+                                + player1Name + ": " + computerWins + ", "
+                                + player2Name + ": " + playerWins + ", draws: "
+                                + draws + "<br>" + stats + "</center></html>");
+                        refreshBoard();
+                        break;
+
+                    case "GUI_ERROR":
+                        awaitingExternalPlay = false;
+                        resultLabel.setText(parts.length > 2
+                                ? parts[2] : "MainAgent rejected the request");
+                        refreshBoard();
+                        break;
+
+                    case "GUI_REJECTED":
+                        remoteSeriesActive = false;
+                        awaitingExternalPlay = false;
+                        resultLabel.setText(parts.length > 2
+                                ? parts[2] : "MainAgent rejected the request");
+                        refreshBoard();
+                        break;
+
+                    default:
+                        break;
+                }
+            } catch (IllegalArgumentException e) {
+                remoteSeriesActive = false;
+                awaitingExternalPlay = false;
+                resultLabel.setText("Invalid event from MainAgent: " + e.getMessage());
+                refreshBoard();
+            }
+        }
+
+        /** Parses the comma-separated card representation shared with backend ACL. */
+        private List<Card> parseCards(String cards) {
+            if (cards == null || cards.isEmpty()) return Collections.emptyList();
+            List<Card> parsed = new ArrayList<>();
+            for (String card : cards.split(",")) {
+                parsed.add(Card.parse(card));
+            }
+            return parsed;
+        }
+
+        /** The backend sends NONE when a participant has no card to play. */
+        private Card parseOptionalCard(String card) {
+            return "NONE".equals(card) ? null : Card.parse(card);
         }
 
         /**
@@ -542,20 +762,25 @@ public class DojoGame {
         private void displayRoundResult(GameEngine.RoundResult r) {
             computerSlot.removeAll();
             playerSlot.removeAll();
-            computerSlot.add(new CardView(r.computerCard, CardView.BIG));
-            playerSlot.add(new CardView(r.playerCard, CardView.BIG));
-
-            String message;
-            switch (r.result) {
-                case YOU:   message = "You win the round!"; break;
-                case ENEMY: message = player1Name + " wins the round"; break;
-                default:    message = "Tie!"; break;
+            if (r.computerCard != null) {
+                computerSlot.add(new CardView(r.computerCard, CardView.BIG));
             }
-            if (aiVsAi) {
+            if (r.playerCard != null) {
+                playerSlot.add(new CardView(r.playerCard, CardView.BIG));
+            }
+
+            String message = "No cards were played this round.";
+            if (r.result != null) {
                 switch (r.result) {
-                    case YOU:   message = player2Name + " wins the round!"; break;
-                    case ENEMY: message = player1Name + " wins the round!"; break;
-                    default:    message = "Tie!"; break;
+                    case YOU:
+                        message = player2Name + " wins the round!";
+                        break;
+                    case ENEMY:
+                        message = player1Name + " wins the round!";
+                        break;
+                    default:
+                        message = "Tie!";
+                        break;
                 }
             }
             if (engine.isOver()) {
@@ -576,13 +801,19 @@ public class DojoGame {
                             ? "Draw: the deck and both hands are empty"
                             : "No winner after " + GameEngine.MAX_ROUNDS + " rounds";
                 }
-                engine.onMatchOver(engine.getWinner());
                 if (!currentMatchCounted) {
                     currentMatchCounted = true;
-                    completedMatches++;
-                    scheduleNextMatch();
+                    if (!mainAgentMode) {
+                        engine.onMatchOver(engine.getWinner());
+                        completedMatches++;
+                        scheduleNextMatch();
+                    }
                 }
-                message = "<html><center>" + message + "<br>Press New game to play again</center></html>";
+                message = "<html><center>" + message
+                        + (mainAgentMode
+                                ? "<br>Waiting for MainAgent series progress"
+                                : "<br>Press New game to play again")
+                        + "</center></html>";
             }
             resultLabel.setText(message);
             refreshBoard();
@@ -615,7 +846,7 @@ public class DojoGame {
             List<Card> cards = engine.getPlayerHand();
             for (int i = 0; i < cards.size(); i++) {
                 CardView view = new CardView(cards.get(i), CardView.MEDIUM);
-                if (engine.isOver() || aiVsAi) {
+                if (engine.isOver() || aiVsAi || awaitingExternalPlay) {
                     view.setFaded(true);   // greyed out: the match is finished
                 } else {
                     final int index = i;

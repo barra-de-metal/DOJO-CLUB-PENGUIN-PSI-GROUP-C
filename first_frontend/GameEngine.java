@@ -1,14 +1,14 @@
 package frontend;
 
 // GameEngine.java
-// The same match loop as first_backend/MainAgent.java, but without JADE and without
-// the terminal, so the game window (DojoGame.java) can call it directly.
+// The frontend's board-state model. Backend matches are resolved by MainAgent;
+// external events update this model without independently deciding any rounds.
 //
-//   Player 1 = computer (c1 in Rules.resolve)  -> Result.ENEMY means the computer won
-//   Player 2 = you      (c2 in Rules.resolve)  -> Result.YOU   means you won
+//   Player 1 = backend agent (c1 in Rules.resolve) -> Result.ENEMY means Player 1 won
+//   Player 2 = human or backend agent (c2)         -> Result.YOU means Player 2 won
 //
-// The computer can use the same strategy families as the upgraded backend agents.
-// This keeps the standalone frontend useful without changing or coupling it to JADE.
+// Local rule helpers remain available, but the Swing UI requires backend PlayerAgents
+// and does not fall back to local strategies when those agents are unavailable.
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -25,11 +25,9 @@ public class GameEngine {
     public static final int PLAYER = 2;
 
     /**
-     * Strategy identifiers displayed by the frontend setup dialog.
-     *
-     * The names deliberately match the backend strategy property names:
-     * random, aggressive, defensive, and adaptive. This makes a future JADE
-     * integration a direct swap of the local chooser for an ACL-based chooser.
+     * Strategy identifiers corresponding to backend PlayerAgent strategy names.
+     * These are used to interpret discovered-agent metadata, not offered as
+     * standalone frontend opponents.
      */
     public enum Strategy {
         RANDOM("random", "Random - chooses a card uniformly at random"),
@@ -136,6 +134,65 @@ public class GameEngine {
         winner = NO_WINNER;
         over = false;
         exhausted = false;
+    }
+
+    /**
+     * Clears local state before the MainAgent begins an authoritative match.
+     * No local cards are dealt or resolved in this mode.
+     */
+    public void beginExternalMatch() {
+        pool.clear();
+        computerHand.clear();
+        playerHand.clear();
+        computerPile.clear();
+        playerPile.clear();
+        round = 0;
+        winner = NO_WINNER;
+        over = false;
+        exhausted = false;
+    }
+
+    /**
+     * Applies the human hand and current piles sent by MainAgent before a
+     * human-controlled turn, without drawing or resolving any local cards.
+     */
+    public void applyExternalTurn(List<Card> humanHand, List<Card> ownPile,
+                                  List<Card> opponentPile, int roundNumber) {
+        playerHand.clear();
+        playerHand.addAll(humanHand);
+        playerPile.clear();
+        playerPile.addAll(ownPile);
+        computerPile.clear();
+        computerPile.addAll(opponentPile);
+        round = roundNumber;
+        winner = NO_WINNER;
+        over = false;
+        exhausted = false;
+    }
+
+    /**
+     * Applies one round received from MainAgent without independently resolving it.
+     * The backend's cards, piles, winner, and exhaustion flag become the UI model.
+     */
+    public RoundResult applyExternalRound(int roundNumber, Card computerCard,
+                                          Card playerCard, Rules.Result result,
+                                          List<Card> playerHandState,
+                                          List<Card> computerPileState,
+                                          List<Card> playerPileState,
+                                          boolean matchOver, int matchWinner,
+                                          boolean deckExhausted) {
+        computerHand.clear();
+        playerHand.clear();
+        if (playerHandState != null) playerHand.addAll(playerHandState);
+        computerPile.clear();
+        computerPile.addAll(computerPileState);
+        playerPile.clear();
+        playerPile.addAll(playerPileState);
+        round = roundNumber;
+        winner = matchWinner;
+        over = matchOver;
+        exhausted = deckExhausted;
+        return new RoundResult(roundNumber, computerCard, playerCard, result);
     }
 
     /** You play the card at playerIndex of your hand; the computer answers. */

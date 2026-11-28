@@ -3,13 +3,9 @@ package frontend;
 /*
  * JadeGameBridge.java
  *
- * Optional JADE integration for the Swing frontend. This class is a JADE Agent:
- * it discovers agents that advertise the "Player" DF service, reads the "strategy"
- * property registered by PlayerAgent, sends Hand requests, and receives Play replies.
- *
- * The bridge deliberately does not replace the local GameEngine. If no JADE platform
- * or PlayerAgents are available, DojoGame continues using the local strategies.
- * When a PlayerAgent is available, the UI can use the bridge as the decision source.
+ * JADE integration for the Swing frontend. This bridge discovers registered
+ * PlayerAgents and the MainAgent controller, sends GUI commands to MainAgent,
+ * and forwards its authoritative game events to the Swing board.
  */
 
 import jade.core.AID;
@@ -29,13 +25,19 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.TimeUnit;
+import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.LinkedBlockingQueue;
 
 public class JadeGameBridge extends Agent {
 
-    public static final long REPLY_TIMEOUT_MS = 5000;
+    private static final String CONTROLLER_SERVICE_TYPE = "DojoController";
+
+    /** Receives authoritative game events emitted by the backend MainAgent. */
+    public interface GuiEventListener {
+        void onGuiEvent(String content);
+    }
 
     /** A thread-safe description of one discovered backend PlayerAgent. */
     public static class DiscoveredAgent {
@@ -58,8 +60,11 @@ public class JadeGameBridge extends Agent {
     private static volatile JadeGameBridge instance;
     private volatile List<DiscoveredAgent> discovered =
             Collections.unmodifiableList(new ArrayList<>());
-    private final ConcurrentHashMap<String, CompletableFuture<Integer>> pendingReplies =
-            new ConcurrentHashMap<>();
+    private volatile AID mainAgent;
+    private volatile boolean discoveryRequested;
+    private static final CopyOnWriteArrayList<GuiEventListener> guiListeners =
+            new CopyOnWriteArrayList<>();
+    private final BlockingQueue<ACLMessage> outboundMessages = new LinkedBlockingQueue<>();
 
     /**
      * Starts a non-main JADE container and creates this bridge agent. The frontend
@@ -97,6 +102,21 @@ public class JadeGameBridge extends Agent {
             @Override
             protected void onTick() {
                 refreshPlayerList();
+                refreshMainAgent();
+            }
+        });
+        addBehaviour(new TickerBehaviour(this, 20) {
+            @Override
+            protected void onTick() {
+                if (discoveryRequested) {
+                    discoveryRequested = false;
+                    refreshPlayerList();
+                    refreshMainAgent();
+                }
+                ACLMessage message;
+                while ((message = outboundMessages.poll()) != null) {
+                    send(message);
+                }
             }
         });
         addBehaviour(new CyclicBehaviour(this) {
@@ -110,15 +130,11 @@ public class JadeGameBridge extends Agent {
 
                 if (message.getPerformative() == ACLMessage.INFORM
                         && message.getContent() != null
-                        && message.getContent().startsWith("Play#")) {
-                    try {
-                        int index = Integer.parseInt(
-                                message.getContent().substring("Play#".length()));
-                        CompletableFuture<Integer> future =
-                                pendingReplies.remove(message.getSender().getName());
-                        if (future != null) future.complete(index);
-                    } catch (RuntimeException ignored) {
-                        // Invalid replies are converted to card index zero by requestPlay().
+                        && message.getContent().startsWith("GUI_")
+                        && mainAgent != null
+                        && mainAgent.equals(message.getSender())) {
+                    for (GuiEventListener listener : guiListeners) {
+                        listener.onGuiEvent(message.getContent());
                     }
                 }
             }
@@ -152,6 +168,77 @@ public class JadeGameBridge extends Agent {
         }
     }
 
+    /** Finds the MainAgent that advertises the GUI controller service. */
+    private void refreshMainAgent() {
+        try {
+            DFAgentDescription template = new DFAgentDescription();
+            ServiceDescription service = new ServiceDescription();
+            service.setType(CONTROLLER_SERVICE_TYPE);
+            template.addServices(service);
+            DFAgentDescription[] results = DFService.search(this, template);
+            mainAgent = results.length == 0 ? null : results[0].getName();
+        } catch (FIPAException e) {
+            System.err.println("Unable to discover the Dojo MainAgent: " + e.getMessage());
+        }
+    }
+
+    public static AID getMainAgentAID() {
+        JadeGameBridge bridge = instance;
+        return bridge == null ? null : bridge.mainAgent;
+    }
+
+    /** Requests an early DF refresh; the periodic ticker performs the JADE search. */
+    public static void requestDiscoveryRefresh() {
+        JadeGameBridge bridge = instance;
+        if (bridge != null) bridge.discoveryRequested = true;
+    }
+
+    public static void addGuiEventListener(GuiEventListener listener) {
+        if (listener != null) guiListeners.addIfAbsent(listener);
+    }
+
+    public static void removeGuiEventListener(GuiEventListener listener) {
+        guiListeners.remove(listener);
+    }
+
+    /**
+     * Requests that the MainAgent run a complete series. The backend remains
+     * responsible for selecting cards, dealing, resolving rounds, and scoring.
+     */
+    public String startMainAgentSeries(boolean humanVsAI, AID player1, AID player2,
+                                       int matches) {
+        AID controller = mainAgent;
+        if (controller == null) {
+            throw new IllegalStateException("No MainAgent GUI controller is available");
+        }
+        if (player1 == null || (!humanVsAI && player2 == null)) {
+            throw new IllegalArgumentException("Select registered JADE PlayerAgents first");
+        }
+
+        String session = UUID.randomUUID().toString();
+        ACLMessage request = new ACLMessage(ACLMessage.SUBSCRIBE);
+        request.addReceiver(controller);
+        request.setContent("GUI_START#" + session + "#"
+                + (humanVsAI ? "HUMAN_AI" : "AI_AI") + "#"
+                + player1.getName() + "#"
+                + (humanVsAI ? "-" : player2.getName()) + "#" + matches);
+        outboundMessages.offer(request);
+        return session;
+    }
+
+    /** Sends a human's chosen hand index to the currently active MainAgent match. */
+    public void submitHumanPlay(String session, int matchNumber, int roundNumber, int index) {
+        AID controller = mainAgent;
+        if (controller == null) {
+            throw new IllegalStateException("The MainAgent connection was lost");
+        }
+        ACLMessage play = new ACLMessage(ACLMessage.INFORM);
+        play.addReceiver(controller);
+        play.setContent("GUI_PLAY#" + session + "#" + matchNumber + "#"
+                + roundNumber + "#" + index);
+        outboundMessages.offer(play);
+    }
+
     /** Reads the strategy property registered in the backend PlayerAgent DF entry. */
     private String readStrategy(DFAgentDescription description) {
         Iterator<?> services = description.getAllServices();
@@ -173,43 +260,4 @@ public class JadeGameBridge extends Agent {
         return "unknown";
     }
 
-    /**
-     * Sends the same Hand ACL request used by backend MainAgent and waits for
-     * Play#<index> asynchronously. Invalid or timed-out replies return 0.
-     */
-    public CompletableFuture<Integer> requestPlay(
-            AID agent,
-            List<Card> hand,
-            List<Card> ownPile,
-            List<Card> opponentPile,
-            java.util.concurrent.Executor executor) {
-        CompletableFuture<Integer> future = new CompletableFuture<>();
-        pendingReplies.put(agent.getName(), future);
-
-        executor.execute(() -> {
-            ACLMessage request = new ACLMessage(ACLMessage.REQUEST);
-            request.addReceiver(agent);
-            request.setContent("Hand#" + join(hand) + "#"
-                    + join(ownPile) + "#" + join(opponentPile));
-            send(request);
-        });
-
-        CompletableFuture<Integer> timeoutFuture =
-                future.orTimeout(REPLY_TIMEOUT_MS, TimeUnit.MILLISECONDS);
-        return timeoutFuture.exceptionally(error -> {
-            pendingReplies.remove(agent.getName());
-            return 0;
-        });
-    }
-
-    /** Converts a card list to the comma-separated backend ACL representation. */
-    private static String join(List<Card> cards) {
-        if (cards.isEmpty()) return "";
-        StringBuilder result = new StringBuilder();
-        for (int i = 0; i < cards.size(); i++) {
-            if (i > 0) result.append(',');
-            result.append(cards.get(i));
-        }
-        return result.toString();
-    }
 }

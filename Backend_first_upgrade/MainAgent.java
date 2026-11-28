@@ -1,5 +1,6 @@
 import jade.core.AID;
 import jade.core.Agent;
+import jade.core.behaviours.CyclicBehaviour;
 import jade.core.behaviours.SimpleBehaviour;
 import jade.core.behaviours.TickerBehaviour;
 import jade.domain.DFService;
@@ -27,6 +28,7 @@ public class MainAgent extends Agent {
     private static final long REPLY_TIMEOUT_MS = 5000; // Prevent a non-responsive agent from blocking execution.
     private static final int MAX_MATCHES = 1000000;
     private static final int MAX_ROUNDS = 200;   // safety limit per match (normally it ends earlier)
+    private static final String GUI_SERVICE_TYPE = "DojoController";
 
     /* DATA TYPE: AI player */
     private static class PlayerInfo {
@@ -54,8 +56,21 @@ public class MainAgent extends Agent {
     @Override
     protected void setup() {
         updatePlayers();
+        registerGuiController();
         terminal.print("Agent " + getAID().getName() + " is ready.");
         terminal.print("Type 'new' to start a match, 'players' to list the AIs or 'debug' to change debug's mode.");
+        addBehaviour(new CyclicBehaviour(this) {
+            @Override
+            public void action() {
+                ACLMessage request = myAgent.receive(
+                        MessageTemplate.MatchPerformative(ACLMessage.SUBSCRIBE));
+                if (request == null) {
+                    block();
+                    return;
+                }
+                handleGuiStart(request);
+            }
+        });
         addBehaviour(new TickerBehaviour(this, 100) {
             @Override
             protected void onTick() {
@@ -69,6 +84,111 @@ public class MainAgent extends Agent {
                 handleCommand(command);
             }
         });
+    }
+
+    /**
+     * Publishes the GUI control service so the Swing frontend can discover this
+     * MainAgent instead of sending game decisions directly to PlayerAgents.
+     */
+    private void registerGuiController() {
+        DFAgentDescription description = new DFAgentDescription();
+        description.setName(getAID());
+        ServiceDescription service = new ServiceDescription();
+        service.setType(GUI_SERVICE_TYPE);
+        service.setName(getLocalName());
+        description.addServices(service);
+        try {
+            DFService.register(this, description);
+        } catch (FIPAException e) {
+            terminal.error("Unable to register GUI controller service: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Accepts GUI_START#<session>#<mode>#<player1-aid>#<player2-aid>#<matches>.
+     * Mode is HUMAN_AI or AI_AI. The existing terminal wizard remains available
+     * and shares the same MatchManager and game rules.
+     */
+    private void handleGuiStart(ACLMessage request) {
+        String[] parts = request.getContent().split("#", -1);
+        if (parts.length != 6 || !"GUI_START".equals(parts[0])) {
+            sendGuiEvent(request.getSender(), "GUI_REJECTED##Invalid GUI_START request");
+            return;
+        }
+        if (running || awaitingHumanInput) {
+            sendGuiEvent(request.getSender(),
+                    "GUI_REJECTED#" + parts[1] + "#A match or terminal setup is already active");
+            return;
+        }
+
+        final int matches;
+        try {
+            matches = Integer.parseInt(parts[5]);
+        } catch (NumberFormatException e) {
+            sendGuiEvent(request.getSender(),
+                    "GUI_REJECTED#" + parts[1] + "#Match count must be a number");
+            return;
+        }
+        if (matches < 1 || matches > MAX_MATCHES) {
+            sendGuiEvent(request.getSender(),
+                    "GUI_REJECTED#" + parts[1] + "#Match count is outside the supported range");
+            return;
+        }
+
+        updatePlayers();
+        PlayerInfo first = findPlayer(parts[3]);
+        if (first == null) {
+            sendGuiEvent(request.getSender(),
+                    "GUI_REJECTED#" + parts[1] + "#Player 1 is no longer registered");
+            return;
+        }
+
+        Participant p1 = new AgentParticipant(first);
+        Participant p2;
+        if ("HUMAN_AI".equals(parts[2])) {
+            p2 = new GuiHumanParticipant(request.getSender(), parts[1]);
+        } else if ("AI_AI".equals(parts[2])) {
+            PlayerInfo second = findPlayer(parts[4]);
+            if (second == null || first.aid.equals(second.aid)) {
+                sendGuiEvent(request.getSender(),
+                        "GUI_REJECTED#" + parts[1] + "#Choose two different registered PlayerAgents");
+                return;
+            }
+            p2 = new AgentParticipant(second);
+        } else {
+            sendGuiEvent(request.getSender(),
+                    "GUI_REJECTED#" + parts[1] + "#Unknown match mode");
+            return;
+        }
+
+        running = true;
+        addBehaviour(new MatchManager(p1, p2, matches, request.getSender(), parts[1]));
+    }
+
+    /** Resolves a fully qualified AID name against the current DF player list. */
+    private PlayerInfo findPlayer(String aidName) {
+        for (PlayerInfo player : players) {
+            if (player.aid.getName().equals(aidName)) {
+                return player;
+            }
+        }
+        return null;
+    }
+
+    /** Sends one informational event to the GUI bridge. */
+    private void sendGuiEvent(AID receiver, String content) {
+        if (receiver != null) {
+            sendTo(receiver, ACLMessage.INFORM, content);
+        }
+    }
+
+    @Override
+    protected void takeDown() {
+        try {
+            DFService.deregister(this);
+        } catch (FIPAException e) {
+            terminal.error("Unable to deregister GUI controller service: " + e.getMessage());
+        }
     }
 
     /* CONSOLE COMMANDS */
@@ -247,7 +367,8 @@ public class MainAgent extends Agent {
         String describe() { return name(); }
         void onMatchStart(int id) { }
         void inform(String content) { }
-        void requestPlay(List<Card> hand, List<Card> ownPile, List<Card> opponentPile) { }
+        void requestPlay(List<Card> hand, List<Card> ownPile, List<Card> opponentPile,
+                         String guiSession, int matchNumber, int roundNumber) { }
         abstract int receivePlay(List<Card> hand);
     }
 
@@ -266,7 +387,8 @@ public class MainAgent extends Agent {
         @Override void inform(String content) { sendTo(info.aid, ACLMessage.INFORM, content); }
 
         // "Hand#<hand>#<own pile>#<opponent pile>", each one a comma-separated card list
-        @Override void requestPlay(List<Card> hand, List<Card> ownPile, List<Card> opponentPile) {
+        @Override void requestPlay(List<Card> hand, List<Card> ownPile, List<Card> opponentPile,
+                                   String guiSession, int matchNumber, int roundNumber) {
             sendTo(info.aid, ACLMessage.REQUEST,
                     "Hand#" + join(hand) + "#" + join(ownPile) + "#" + join(opponentPile));
         }
@@ -330,6 +452,75 @@ public class MainAgent extends Agent {
         }
     }
 
+    /**
+     * Human participant controlled by the Swing frontend. The frontend receives
+     * the same hand/pile information as the terminal participant and answers with
+     * GUI_PLAY#<session>#<match>#<round>#<index>.
+     */
+    private class GuiHumanParticipant extends Participant {
+            private final AID frontend;
+            private final String session;
+            private int currentMatch;
+            private int currentRound;
+            private List<Card> currentHand;
+            private List<Card> currentOwnPile;
+            private List<Card> currentOpponentPile;
+
+            GuiHumanParticipant(AID frontend, String session) {
+                this.frontend = frontend;
+                this.session = session;
+            }
+
+            @Override String name() { return "You"; }
+
+            @Override
+            void requestPlay(List<Card> hand, List<Card> ownPile, List<Card> opponentPile,
+                             String guiSession, int matchNumber, int roundNumber) {
+                currentMatch = matchNumber;
+                currentRound = roundNumber;
+                currentHand = new ArrayList<>(hand);
+                currentOwnPile = new ArrayList<>(ownPile);
+                currentOpponentPile = new ArrayList<>(opponentPile);
+                sendGuiEvent(frontend, "GUI_TURN#" + session + "#" + matchNumber + "#"
+                        + roundNumber + "#" + join(hand) + "#" + join(ownPile)
+                        + "#" + join(opponentPile));
+            }
+
+            @Override
+            int receivePlay(List<Card> hand) {
+                MessageTemplate template = MessageTemplate.and(
+                        MessageTemplate.MatchSender(frontend),
+                        MessageTemplate.MatchPerformative(ACLMessage.INFORM));
+                while (true) {
+                    ACLMessage reply = blockingReceive(template);
+                    if (reply == null) {
+                        continue;
+                    }
+                    String[] parts = reply.getContent().split("#", -1);
+                    if (parts.length != 5 || !"GUI_PLAY".equals(parts[0])
+                            || !session.equals(parts[1])
+                            || !String.valueOf(currentMatch).equals(parts[2])
+                            || !String.valueOf(currentRound).equals(parts[3])) {
+                        continue;
+                    }
+                    try {
+                        int index = Integer.parseInt(parts[4]);
+                        if (index >= 0 && index < hand.size()) {
+                            return index;
+                        }
+                    } catch (NumberFormatException ignored) {
+                        // Report the bad input below and allow the human to choose again.
+                    }
+
+                    sendGuiEvent(frontend, "GUI_ERROR#" + session
+                            + "#Invalid card selection; choose a card from the current hand");
+                    sendGuiEvent(frontend, "GUI_TURN#" + session + "#" + currentMatch + "#"
+                            + currentRound + "#" + join(currentHand) + "#"
+                            + join(currentOwnPile) + "#" + join(currentOpponentPile));
+            }
+        }
+    }
+
     /* MULTIPLE MATCHES */
     private class MatchManager extends SimpleBehaviour {
 
@@ -338,13 +529,25 @@ public class MainAgent extends Agent {
         private final int iterations;
         private final boolean vsHuman;
         private final boolean quiet; 
+        private final AID guiController;
+        private final String guiSession;
 
         MatchManager(Participant p1, Participant p2, int iterations) {
+            this(p1, p2, iterations, null, null);
+        }
+
+        MatchManager(Participant p1, Participant p2, int iterations,
+                     AID guiController, String guiSession) {
             this.p1 = p1;
             this.p2 = p2;
             this.iterations = iterations;
-            this.vsHuman = (p1 instanceof HumanParticipant) || (p2 instanceof HumanParticipant);
-            this.quiet = !vsHuman && iterations > 1 && !debug;   // DEBUG
+            this.guiController = guiController;
+            this.guiSession = guiSession;
+            this.vsHuman = (p1 instanceof HumanParticipant)
+                    || (p2 instanceof HumanParticipant)
+                    || (p1 instanceof GuiHumanParticipant)
+                    || (p2 instanceof GuiHumanParticipant);
+            this.quiet = guiController != null || (!vsHuman && iterations > 1 && !debug);
         }
 
         @Override
@@ -366,6 +569,8 @@ public class MainAgent extends Agent {
             int[] wins = new int[3];   // [0] no winner, [1] p1 wins, [2] p2 wins
             int step = Math.max(1, iterations / 10);
 
+            sendGuiEvent("GUI_SERIES_STARTED#" + guiSession + "#" + iterations + "#"
+                    + p1.name() + "#" + p2.name());
             if (quiet) {
                 terminal.print("\nPlaying " + iterations + " matches: " + p1.describe() + " vs " + p2.describe());
             }
@@ -373,7 +578,9 @@ public class MainAgent extends Agent {
                 if (iterations > 1 && !quiet) {
                     terminal.print("\n=== Match " + m + "/" + iterations + " ===");
                 }
-                wins[playMatch()]++;
+                wins[playMatch(m)]++;
+                sendGuiEvent("GUI_PROGRESS#" + guiSession + "#" + m + "#" + iterations
+                        + "#" + wins[0] + "#" + wins[1] + "#" + wins[2]);
                 if (quiet && m % step == 0) {
                     terminal.print("Progress: " + m + "/" + iterations);
                 }
@@ -381,6 +588,8 @@ public class MainAgent extends Agent {
             if (iterations > 1) {
                 printStats(wins);
             }
+            sendGuiEvent("GUI_SERIES_DONE#" + guiSession + "#" + iterations + "#"
+                    + wins[0] + "#" + wins[1] + "#" + wins[2]);
         }
 
         private void printStats(int[] wins) {
@@ -400,8 +609,10 @@ public class MainAgent extends Agent {
         }
 
         /* SINGLE MATCH */
-        private int playMatch() {
+        private int playMatch(int matchNumber) {
             say("\nNew match: " + p1.name() + " (1) vs " + p2.name() + " (2)\n");
+            sendGuiEvent("GUI_MATCH_STARTED#" + guiSession + "#" + matchNumber + "#"
+                    + iterations + "#" + p1.name() + "#" + p2.name());
 
             p1.onMatchStart(1);
             p2.onMatchStart(2);
@@ -440,7 +651,7 @@ public class MainAgent extends Agent {
                 int i2 = -1;
 
                 if (!hand1.isEmpty()) {
-                    p1.requestPlay(hand1, pile1, pile2);
+                    p1.requestPlay(hand1, pile1, pile2, guiSession, matchNumber, round);
                     i1 = p1.receivePlay(hand1);
                 }
 
@@ -448,7 +659,7 @@ public class MainAgent extends Agent {
                 say(pileLine(p1, pile1));
 
                 if (!hand2.isEmpty()) {
-                    p2.requestPlay(hand2, pile2, pile1);
+                    p2.requestPlay(hand2, pile2, pile1, guiSession, matchNumber, round);
                     i2 = p2.receivePlay(hand2);
                 }
 
@@ -464,23 +675,30 @@ public class MainAgent extends Agent {
                     if (replacement != null) hand2.add(replacement);
                 }
 
+                Rules.Result roundResult = null;
                 if (c1 != null && c2 != null) {
-                    Rules.Result result = Rules.resolve(c1, c2);
-                    switch (result) {
+                    roundResult = Rules.resolve(c1, c2);
+                    switch (roundResult) {
                         case ENEMY: pile1.add(c1); break;
                         case YOU: pile2.add(c2); break;
                         default: break;   // tie: both cards are discarded
                     }
 
-                    say("Round " + round + ": " + c1 + " vs " + c2 + " -> " + result);
-                    broadcast("Results#" + round + "#" + c1 + "," + c2 + "#" + result);
+                    say("Round " + round + ": " + c1 + " vs " + c2 + " -> " + roundResult);
+                    broadcast("Results#" + round + "#" + c1 + "," + c2 + "#" + roundResult);
 
-                    if (result == Rules.Result.ENEMY && Rules.isWin(pile1)) { winner = 1; break; }
-                    if (result == Rules.Result.YOU && Rules.isWin(pile2)) { winner = 2; break; }
+                    if (roundResult == Rules.Result.ENEMY && Rules.isWin(pile1)) winner = 1;
+                    if (roundResult == Rules.Result.YOU && Rules.isWin(pile2)) winner = 2;
                 } else {
                     if (c1 != null) say("Round " + round + ": " + p1.name() + " plays " + c1 + " with no opponent card");
                     if (c2 != null) say("Round " + round + ": " + p2.name() + " plays " + c2 + " with no opponent card");
                 }
+
+                exhausted = pool.isEmpty() && hand1.isEmpty() && hand2.isEmpty();
+                boolean matchOver = winner != 0 || exhausted || round == MAX_ROUNDS;
+                sendGuiRound(matchNumber, round, c1, c2, roundResult,
+                        pile1, pile2, hand2, matchOver, winner, exhausted);
+                if (matchOver) break;
             }
 
             broadcast("MatchOver#" + winner);
@@ -499,6 +717,34 @@ public class MainAgent extends Agent {
             return winner;
         }
 
+        /**
+         * Sends authoritative round data to the frontend. The frontend receives
+         * the human hand only; AI hands remain private in human-versus-AI mode.
+         */
+        private void sendGuiRound(int matchNumber, int roundNumber, Card c1, Card c2,
+                                  Rules.Result result, List<Card> pile1, List<Card> pile2,
+                                  List<Card> hand2, boolean matchOver, int winner,
+                                  boolean exhausted) {
+            if (guiController == null) return;
+            List<Card> visibleHand = p2 instanceof GuiHumanParticipant
+                    ? hand2 : Collections.<Card>emptyList();
+            sendGuiEvent("GUI_ROUND#" + guiSession + "#" + matchNumber + "#"
+                    + roundNumber + "#" + cardToken(c1) + "#" + cardToken(c2) + "#"
+                    + (result == null ? "NONE" : result.name()) + "#"
+                    + join(pile1) + "#" + join(pile2) + "#" + join(visibleHand) + "#"
+                    + matchOver + "#" + winner + "#" + exhausted);
+        }
+
+        private String cardToken(Card card) {
+            return card == null ? "NONE" : card.toString();
+        }
+
+        private void sendGuiEvent(String content) {
+            if (guiController != null) {
+                MainAgent.this.sendGuiEvent(guiController, content);
+            }
+        }
+
         /* MESSAGES */
         private void say(String s) {
             if (!quiet) terminal.print(s);
@@ -508,12 +754,14 @@ public class MainAgent extends Agent {
             p2.inform(content);
         }
         private String pileLine(Participant p, List<Card> pile) {
-            if (p instanceof HumanParticipant) return "Your pile: " + pile;
+            if (p instanceof HumanParticipant || p instanceof GuiHumanParticipant) {
+                return "Your pile: " + pile;
+            }
             if (vsHuman) return "Herbert the polar bear: " + pile;
             return p.name() + " pile: " + pile;
         }
         private String winnerLabel(Participant p) {
-            if (p instanceof HumanParticipant) return "You";
+            if (p instanceof HumanParticipant || p instanceof GuiHumanParticipant) return "You";
             if (vsHuman) return "Herbert the polar bear";
             return p.name();
         }
