@@ -39,9 +39,16 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Properties;
 import jade.core.AID;
 
 public class DojoGame {
@@ -119,6 +126,7 @@ public class DojoGame {
     /**
      * The whole game screen, top to bottom:
      *   0. Score bar: which game this is + how many games each side has won
+     *      Points bar: points in the current match (3 different colors = 1 point)
      *   1. Computer's winning pile
      *   2. Battle area: the two cards played this round + the result
      *   3. Your winning pile
@@ -151,6 +159,15 @@ public class DojoGame {
         private final JLabel resultLabel =
                 label("Select backend agents and click Apply.", 18, true, TEXT);
         private final JLabel scoreLabel = label("", 16, true, Color.WHITE);
+        private final JLabel pointsLabel = label("", 16, true, TEXT);
+
+        // Points in the current match. A player scores a point when their pile has
+        // 3 different colors (Rules.isWin); the first to pointsToWin wins the match.
+        // MainAgent sends GUI_SCORE#session#match#<player 1 points>#<player 2 points>.
+        private int player1Points = 0;
+        private int player2Points = 0;
+        private final int pointsToWin = loadPointsToWin();   // 0 = unknown
+        private String lastRoundMessage = "";
 
         // Counted across games, while the window stays open
         private int gameNumber = 1;
@@ -193,9 +210,10 @@ public class DojoGame {
             this.firstStrategy = firstStrategy;
             this.secondStrategy = secondStrategy;
             this.selectedMode = aiVsAi ? MatchMode.AI_VS_AI : MatchMode.HUMAN_VS_AI;
-            this.player1Name = "Backend agent";
+            // Display names: the opponent is simply "AI" ("AI 1" / "AI 2" when two AIs play)
+            this.player1Name = aiVsAi ? "AI 1" : "AI";
             this.player2Name = aiVsAi
-                    ? "Backend agent 2"
+                    ? "AI 2"
                     : "You";
             engine.beginExternalMatch();
             JadeGameBridge.addGuiEventListener(mainAgentListener);
@@ -227,6 +245,8 @@ public class DojoGame {
             header.add(configurationBar());
             header.add(Box.createVerticalStrut(4));
             header.add(scoreBar());
+            header.add(Box.createVerticalStrut(4));
+            header.add(pointsBar());
             top.add(header, BorderLayout.NORTH);
             top.add(section(player1Name, computerPile), BorderLayout.CENTER);
             add(top, BorderLayout.NORTH);
@@ -235,7 +255,7 @@ public class DojoGame {
             JPanel bottom = new JPanel();
             bottom.setOpaque(false);
             bottom.setLayout(new BoxLayout(bottom, BoxLayout.Y_AXIS));
-            bottom.add(section(player2Name + " pile", playerPile));
+            bottom.add(section(aiVsAi ? player2Name + " pile" : "Your pile", playerPile));
             bottom.add(Box.createVerticalStrut(10));
 
             hand.setBackground(HAND_AREA);
@@ -451,10 +471,9 @@ public class DojoGame {
                 jadeSecondAID = aiVsAi ? aidFromChoice(secondChoice) : null;
                 firstStrategy = strategyFromChoice(firstChoice);
                 secondStrategy = strategyFromChoice(secondChoice);
-                player1Name = nameFromChoice(firstChoice, firstStrategy);
-                player2Name = aiVsAi
-                        ? nameFromChoice(secondChoice, secondStrategy)
-                        : "You";
+                // Show "AI" instead of the agent's JADE name (p1, p4, ...)
+                player1Name = aiVsAi ? "AI 1" : "AI";
+                player2Name = aiVsAi ? "AI 2" : "You";
                 targetMatches = ((Number) matchesSpinner.getValue()).intValue();
 
                 engine = new GameEngine(
@@ -615,8 +634,8 @@ public class DojoGame {
                     case "GUI_SERIES_STARTED":
                         if (parts.length != 5) return;
                         targetMatches = Integer.parseInt(parts[2]);
-                        player1Name = parts[3];
-                        player2Name = parts[4];
+                        // parts[3] / parts[4] are the JADE agent names; we keep the
+                        // display names "AI" / "You" (or "AI 1" / "AI 2") instead.
                         remoteSeriesActive = true;
                         refreshBoard();
                         break;
@@ -626,6 +645,8 @@ public class DojoGame {
                         remoteMatchNumber = Integer.parseInt(parts[2]);
                         gameNumber = remoteMatchNumber;
                         currentMatchCounted = false;
+                        player1Points = 0;
+                        player2Points = 0;
                         engine.beginExternalMatch();
                         computerSlot.removeAll();
                         playerSlot.removeAll();
@@ -669,6 +690,26 @@ public class DojoGame {
                         awaitingExternalPlay = false;
                         displayRoundResult(round);
                         break;
+
+                    case "GUI_SCORE": {
+                        if (parts.length != 5) return;
+                        if (Integer.parseInt(parts[2]) != remoteMatchNumber) return;
+                        int newP1 = Integer.parseInt(parts[3]);
+                        int newP2 = Integer.parseInt(parts[4]);
+                        String scorer = newP1 > player1Points ? player1Name
+                                : newP2 > player2Points ? player2Name : null;
+                        player1Points = newP1;
+                        player2Points = newP2;
+                        // The match-over message is more important: only announce
+                        // the point while the match is still going.
+                        if (scorer != null && !engine.isOver()) {
+                            String who = (!aiVsAi && scorer.equals(player2Name)) ? "You score" : scorer + " scores";
+                            resultLabel.setText("<html><center>" + lastRoundMessage + "<br>"
+                                    + "\u2605 " + who + " a point! (pile reset)</center></html>");
+                        }
+                        refreshBoard();
+                        break;
+                    }
 
                     case "GUI_PROGRESS":
                         if (parts.length != 7) return;
@@ -773,7 +814,7 @@ public class DojoGame {
             if (r.result != null) {
                 switch (r.result) {
                     case YOU:
-                        message = player2Name + " wins the round!";
+                        message = aiVsAi ? player2Name + " wins the round!" : "You win the round!";
                         break;
                     case ENEMY:
                         message = player1Name + " wins the round!";
@@ -815,6 +856,7 @@ public class DojoGame {
                                 : "<br>Press New game to play again")
                         + "</center></html>";
             }
+            lastRoundMessage = message;
             resultLabel.setText(message);
             refreshBoard();
         }
@@ -823,7 +865,7 @@ public class DojoGame {
 
         /** Redraws the round number, both piles and your hand. */
         private void refreshBoard() {
-            String score = "Game " + gameNumber + "     |     "
+            String score = "Game " + gameNumber + "     |     Games won: "
                     + player2Name + " " + playerWins
                     + "  -  " + computerWins + " " + player1Name;
             if (draws > 0) {
@@ -838,6 +880,10 @@ public class DojoGame {
                 }
             }
             scoreLabel.setText(score);
+            pointsLabel.setText("<html>Points" + (pointsToWin > 0 ? " (first to " + pointsToWin + ")" : "")
+                    + ":&nbsp;&nbsp;&nbsp;" + player2Name + " " + pointsText(player2Points)
+                    + "&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;" + player1Name + " " + pointsText(player1Points)
+                    + "</html>");
             roundLabel.setText("Round " + engine.getRound());
             fillPile(computerPile, engine.getComputerPile());
             fillPile(playerPile, engine.getPlayerPile());
@@ -879,6 +925,55 @@ public class DojoGame {
             bar.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
             bar.add(scoreLabel, BorderLayout.CENTER);
             return bar;
+        }
+
+        /** Light bar under the score bar: points in the current match, e.g. "You ●●○○○ 2". */
+        private JPanel pointsBar() {
+            JPanel bar = new JPanel(new BorderLayout());
+            bar.setBackground(new Color(0xE6D3AE));
+            bar.setBorder(BorderFactory.createEmptyBorder(6, 12, 6, 12));
+            bar.add(pointsLabel, BorderLayout.CENTER);
+            return bar;
+        }
+
+        /** Filled dots for points won, empty dots for points still needed, then the number. */
+        private String pointsText(int points) {
+            if (pointsToWin <= 0 || pointsToWin > 10) {
+                return String.valueOf(points);   // unknown or too many to draw as dots
+            }
+            StringBuilder dots = new StringBuilder("<font color='#C62828'>");
+            for (int i = 0; i < pointsToWin; i++) {
+                if (i == points) dots.append("</font><font color='#A1887F'>");
+                dots.append(i < points ? "\u25CF" : "\u25CB");
+            }
+            return dots.append("</font> ").append(points).toString();
+        }
+
+        /**
+         * Reads match.pointsToWin from the backend's game.properties so the GUI can show
+         * "first to N". Looks in: -Ddojo.config, the current folder, and the backend folder.
+         * Returns 0 if no file is found (the points are still shown, just without "first to").
+         */
+        private static int loadPointsToWin() {
+            List<String> candidates = new ArrayList<>();
+            String configured = System.getProperty("dojo.config");
+            if (configured != null) candidates.add(configured);
+            candidates.add("game.properties");
+            candidates.add("../Backend_second_upgrade/game.properties");
+            candidates.add("Backend_second_upgrade/game.properties");
+            for (String candidate : candidates) {
+                Path path = Paths.get(candidate);
+                if (!Files.isRegularFile(path)) continue;
+                Properties properties = new Properties();
+                try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+                    properties.load(reader);
+                    String value = properties.getProperty("match.pointsToWin");
+                    if (value != null) return Math.max(0, Integer.parseInt(value.trim()));
+                } catch (IOException | NumberFormatException e) {
+                    // Try the next location; the GUI works without this number.
+                }
+            }
+            return 0;
         }
 
         private JPanel battleArea() {
