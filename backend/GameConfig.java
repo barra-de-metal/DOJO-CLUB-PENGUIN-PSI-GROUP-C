@@ -122,4 +122,17 @@ public final class GameConfig {
     public int getMaxRounds() {
         return maxRounds;
     }
+
+    public GameConfig withPoolCards(List<Card> cards) {
+        if (cards == null || cards.size() < INITIAL_HAND_SIZE * 2) {
+            throw new IllegalArgumentException(
+                    "A game pool must contain at least " + (INITIAL_HAND_SIZE * 2) + " cards");
+        }
+        for (Card card : cards) {
+            if (card == null || card.value < 1) {
+                throw new IllegalArgumentException("A game pool can only contain cards with positive values");
+            }
+        }
+        return new GameConfig(source, cards, pointsToWin, maxRounds);
+    }
 }

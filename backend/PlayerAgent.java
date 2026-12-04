@@ -43,10 +43,11 @@ public class PlayerAgent extends Agent {
         return random.nextInt(hand.size());
     }
  
-    /* Optional hooks for AIs that learn between matches (they do nothing by default).
-       onMatchOver receives the winner id: 1, 2, or 0 (no winner); compare it with myId. */
+    /* Optional learning hooks. onMatchOver receives the winner id: 1, 2, or 0;
+       onTrainingComplete runs once after a train series ends and reports save success. */
     protected void onNewMatch() { }
     protected void onMatchOver(int winner) { }
+    protected boolean onTrainingComplete() { return true; }
  
     @Override
     protected void setup() {
@@ -123,6 +124,15 @@ public class PlayerAgent extends Agent {
                     onMatchOver(Integer.parseInt(parts[1]));
                     break;
  
+                case "TrainingComplete": {
+                    ACLMessage reply = msg.createReply();
+                    reply.setPerformative(ACLMessage.INFORM);
+                    reply.setContent(onTrainingComplete()
+                            ? "TrainingSaved" : "TrainingSaveFailed");
+                    send(reply);
+                    break;
+                }
+
                 // Results is ignored by default (a smarter agent could keep a history with it)
                 default:
                     break;

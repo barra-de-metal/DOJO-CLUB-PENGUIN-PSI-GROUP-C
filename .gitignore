@@ -5,6 +5,8 @@ out/
 bin/
 build/
 target/
+backend/learning/
+backend/**/training-results/
 
 # JADE runtime files
 APDescription.txt

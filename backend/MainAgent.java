@@ -11,14 +11,18 @@ import jade.domain.FIPAException;
 import jade.lang.acl.ACLMessage;
 import jade.lang.acl.MessageTemplate;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Random;
 
 /* MAIN AGENT: acts as the referee for the Dojo. Deals hands, resolves rounds, and determines the match winner.
    Available commands:
         - new: play against an AI or let two AIs play each other.
+        - train: run AI training matches with configurable card pools.
         - players: list all available players.
         - debug: toggle debug mode to show or hide AI-vs-AI match messages. */
 
@@ -38,6 +42,20 @@ public class MainAgent extends Agent {
             this.strategy = strategy;
         }
         String name() { return aid.getLocalName(); }
+    }
+
+    private static class MatchOutcome {
+        final int winner;
+        final int rounds;
+        final int player1Points;
+        final int player2Points;
+
+        MatchOutcome(int winner, int rounds, int player1Points, int player2Points) {
+            this.winner = winner;
+            this.rounds = rounds;
+            this.player1Points = player1Points;
+            this.player2Points = player2Points;
+        }
     }
 
     /* Cancel the wizard */
@@ -69,7 +87,8 @@ public class MainAgent extends Agent {
         updatePlayers();
         registerGuiController();
         terminal.print("Agent " + getAID().getName() + " is ready.");
-        terminal.print("Type 'new' to start a match, 'players' to list the AIs or 'debug' to change debug's mode.");
+        terminal.print("Type 'new' for a match, 'train' for AI training, 'players' to list AIs,"
+                + " or 'debug' to toggle debug mode.");
         addBehaviour(new CyclicBehaviour(this) {
             @Override
             public void action() {
@@ -213,6 +232,9 @@ public class MainAgent extends Agent {
             case "new":
                 newGame();
                 break;
+            case "train":
+                trainGames();
+                break;
             case "debug":   // DEBUG: toggle debug mode
                 debug = !debug;
                 terminal.print("Debug mode " + (debug ? "ON" : "OFF"));
@@ -224,7 +246,7 @@ public class MainAgent extends Agent {
                 }
                 break;
             default:
-                terminal.print("Unknown command. Type 'new' to start a match, 'players' to list the AIs.");
+                terminal.print("Unknown command. Type 'new', 'train', 'players' or 'debug'.");
         }
     }
 
@@ -372,12 +394,76 @@ public class MainAgent extends Agent {
         }
     }
 
+    private void trainGames() {
+        if (running) {
+            terminal.print("There's already a match or training series running.");
+            return;
+        }
+        updatePlayers();
+        if (players.size() < 2) {
+            terminal.print("Two PlayerAgents are needed for training (found " + players.size() + ")");
+            return;
+        }
+
+        awaitingHumanInput = true;
+        try {
+            PlayerInfo first = askPlayer("Training AI number 1", null);
+            PlayerInfo second = askPlayer("Training AI number 2", first);
+            int matches = askInt("Number of training matches (1-" + MAX_MATCHES + "): ",
+                    1, MAX_MATCHES);
+
+            List<String> predefinedPools = TrainingPlan.findPredefinedPools(gameConfig);
+            terminal.print(predefinedPools.isEmpty()
+                    ? "No custom pools found; the current game.properties remains available."
+                    : "Predefined pools: " + String.join(", ", predefinedPools));
+            terminal.print("Pool mode: 1) current game.properties  2) random each match"
+                    + "  3) cycle predefined pools  4) mix predefined and random");
+            int selectedMode = askInt("Choose pool mode (1-4): ", 1, 4);
+            TrainingPlan.Mode mode = TrainingPlan.Mode.values()[selectedMode - 1];
+            if (mode == TrainingPlan.Mode.PREDEFINED && predefinedPools.isEmpty()) {
+                terminal.print("Add at least one .properties file under the pools folder first.");
+                return;
+            }
+
+            long seed;
+            while (true) {
+                String value = readLine("Random seed (blank for a new seed): ");
+                if (value.isEmpty()) {
+                    seed = new Random().nextLong();
+                    break;
+                }
+                try {
+                    seed = Long.parseLong(value);
+                    break;
+                } catch (NumberFormatException e) {
+                    terminal.print("Please enter a valid integer seed or leave it blank.");
+                }
+            }
+
+            TrainingPlan plan = TrainingPlan.create(gameConfig, mode, seed);
+            Path outputDirectory = gameConfig.getSource().getParent().resolve("training-results");
+            TrainingLog log = TrainingLog.create(outputDirectory);
+            running = true;
+            terminal.print("Starting training with seed " + seed + ".");
+            terminal.print("Per-match results will be saved to " + log.getPath());
+            addBehaviour(new MatchManager(new AgentParticipant(first), new AgentParticipant(second),
+                    matches, null, null, plan, log, seed));
+        } catch (WizardCancelled e) {
+            terminal.print("\nTraining cancelled.");
+        } catch (IOException | IllegalArgumentException | IllegalStateException e) {
+            terminal.error("Unable to start training: " + e.getMessage());
+        } finally {
+            awaitingHumanInput = false;
+        }
+    }
+
     /* PARTICIPANTS (AI or human) */
     private abstract class Participant {
         abstract String name();
         String describe() { return name(); }
         void onMatchStart(int id) { }
         void inform(String content) { }
+        boolean finishTraining() { return true; }
         void requestPlay(List<Card> hand, List<Card> ownPile, List<Card> opponentPile,
                          String guiSession, int matchNumber, int roundNumber) { }
         abstract int receivePlay(List<Card> hand);
@@ -396,6 +482,26 @@ public class MainAgent extends Agent {
         @Override void onMatchStart(int id) { inform("Id#" + id); }
 
         @Override void inform(String content) { sendTo(info.aid, ACLMessage.INFORM, content); }
+
+        @Override
+        boolean finishTraining() {
+            String replyId = "training-complete-" + Long.toUnsignedString(System.nanoTime());
+            ACLMessage request = new ACLMessage(ACLMessage.REQUEST);
+            request.addReceiver(info.aid);
+            request.setReplyWith(replyId);
+            request.setContent("TrainingComplete");
+            send(request);
+            MessageTemplate template = MessageTemplate.and(
+                    MessageTemplate.MatchSender(info.aid),
+                    MessageTemplate.MatchInReplyTo(replyId));
+            ACLMessage response = blockingReceive(template, REPLY_TIMEOUT_MS);
+            if (response == null || response.getPerformative() != ACLMessage.INFORM
+                    || !"TrainingSaved".equals(response.getContent())) {
+                terminal.error(name() + " did not confirm saving its final training state");
+                return false;
+            }
+            return true;
+        }
 
         // "Hand#<hand>#<own pile>#<opponent pile>", each one a comma-separated card list
         @Override void requestPlay(List<Card> hand, List<Card> ownPile, List<Card> opponentPile,
@@ -535,25 +641,37 @@ public class MainAgent extends Agent {
     /* MULTIPLE MATCHES */
     private class MatchManager extends SimpleBehaviour {
 
-        private final Participant p1;
-        private final Participant p2;
+        private Participant p1;
+        private Participant p2;
         private final int iterations;
         private final boolean vsHuman;
         private final boolean quiet; 
         private final AID guiController;
         private final String guiSession;
+        private final TrainingPlan trainingPlan;
+        private final TrainingLog trainingLog;
+        private final long trainingSeed;
 
         MatchManager(Participant p1, Participant p2, int iterations) {
-            this(p1, p2, iterations, null, null);
+            this(p1, p2, iterations, null, null, null, null, 0L);
         }
 
         MatchManager(Participant p1, Participant p2, int iterations,
                      AID guiController, String guiSession) {
+            this(p1, p2, iterations, guiController, guiSession, null, null, 0L);
+        }
+
+        MatchManager(Participant p1, Participant p2, int iterations,
+                     AID guiController, String guiSession,
+                     TrainingPlan trainingPlan, TrainingLog trainingLog, long trainingSeed) {
             this.p1 = p1;
             this.p2 = p2;
             this.iterations = iterations;
             this.guiController = guiController;
             this.guiSession = guiSession;
+            this.trainingPlan = trainingPlan;
+            this.trainingLog = trainingLog;
+            this.trainingSeed = trainingSeed;
             this.vsHuman = (p1 instanceof HumanParticipant)
                     || (p2 instanceof HumanParticipant)
                     || (p1 instanceof GuiHumanParticipant)
@@ -565,6 +683,8 @@ public class MainAgent extends Agent {
         public void action() {
             try {
                 playSeries();
+            } catch (IOException e) {
+                terminal.error("Training results could not be written: " + e.getMessage());
             } finally {
                 running = false;  
             }
@@ -576,7 +696,16 @@ public class MainAgent extends Agent {
         }
 
         /* FINAL STATISTICS */
-        private void playSeries() {
+        private void playSeries() throws IOException {
+            try (TrainingLog ignored = trainingLog) {
+                playSeriesWithLog();
+            }
+            if (trainingLog != null) {
+                terminal.print("Training results saved to " + trainingLog.getPath());
+            }
+        }
+
+        private void playSeriesWithLog() throws IOException {
             int[] wins = new int[3];   // [0] no winner, [1] p1 wins, [2] p2 wins
             int step = Math.max(1, iterations / 10);
 
@@ -589,11 +718,51 @@ public class MainAgent extends Agent {
                 if (iterations > 1 && !quiet) {
                     terminal.print("\n=== Match " + m + "/" + iterations + " ===");
                 }
-                wins[playMatch(m)]++;
+                Participant seriesPlayer1 = p1;
+                Participant seriesPlayer2 = p2;
+                boolean swapped = trainingPlan != null && m % 2 == 0;
+                if (swapped) {
+                    p1 = seriesPlayer2;
+                    p2 = seriesPlayer1;
+                }
+
+                GameConfig matchConfig = gameConfig;
+                String poolName = gameConfig.getSource().getFileName().toString();
+                if (trainingPlan != null) {
+                    TrainingPlan.Selection selection = trainingPlan.next(m);
+                    matchConfig = selection.getConfig();
+                    poolName = selection.getName();
+                }
+                try {
+                    MatchOutcome outcome = playMatch(m, matchConfig);
+                    int seriesWinner = swapped && outcome.winner != 0
+                            ? 3 - outcome.winner : outcome.winner;
+                    wins[seriesWinner]++;
+                    if (trainingLog != null) {
+                        trainingLog.write(m, poolName, seriesPlayer1.name(), seriesPlayer2.name(),
+                                seriesWinner, seriesWinner == 0 ? "No winner"
+                                        : seriesWinner == 1 ? seriesPlayer1.name() : seriesPlayer2.name(),
+                                outcome.rounds,
+                                swapped ? outcome.player2Points : outcome.player1Points,
+                                swapped ? outcome.player1Points : outcome.player2Points,
+                                trainingSeed);
+                    }
+                } finally {
+                    p1 = seriesPlayer1;
+                    p2 = seriesPlayer2;
+                }
                 sendGuiEvent("GUI_PROGRESS#" + guiSession + "#" + m + "#" + iterations
                         + "#" + wins[0] + "#" + wins[1] + "#" + wins[2]);
                 if (quiet && m % step == 0) {
                     terminal.print("Progress: " + m + "/" + iterations);
+                }
+            }
+            if (trainingPlan != null) {
+                boolean firstSaved = p1.finishTraining();
+                boolean secondSaved = p2.finishTraining();
+                if (!firstSaved || !secondSaved) {
+                    terminal.error("Training finished, but one or more AI current-state files were not confirmed."
+                            + " Per-match journal entries remain saved.");
                 }
             }
             if (iterations > 1) {
@@ -620,7 +789,7 @@ public class MainAgent extends Agent {
         }
 
         /* SINGLE MATCH */
-        private int playMatch(int matchNumber) {
+        private MatchOutcome playMatch(int matchNumber, GameConfig matchConfig) {
             say("\nNew match: " + p1.name() + " (1) vs " + p2.name() + " (2)\n");
             sendGuiEvent("GUI_MATCH_STARTED#" + guiSession + "#" + matchNumber + "#"
                     + iterations + "#" + p1.name() + "#" + p2.name());
@@ -630,8 +799,8 @@ public class MainAgent extends Agent {
             broadcast("NewMatch#1#2");
 
             // Finite pool: all cards are dealt once and removed from the pool when drawn.
-            List<Card> pool = Rules.buildDeck(gameConfig);
-            Collections.shuffle(pool);
+            List<Card> pool = Rules.buildDeck(matchConfig);
+            shuffle(pool);
             List<Card> hand1 = new ArrayList<>();
             List<Card> hand2 = new ArrayList<>();
             for (int i = 0; i < 5; i++) {
@@ -643,12 +812,14 @@ public class MainAgent extends Agent {
 
             int[] scores = new int[3];   // [1] p1 points, [2] p2 points
             int winner = 0;   // 0 = round limit reached without a winner
+            int roundsPlayed = 0;
 
-            for (int round = 1; round <= gameConfig.getMaxRounds(); round++) {
+            for (int round = 1; round <= matchConfig.getMaxRounds(); round++) {
+                roundsPlayed = round;
                 if (pool.isEmpty() && hand1.isEmpty() && hand2.isEmpty()) {
                     say("\nThe deck is exhausted; reshuffling and dealing again.");
-                    pool.addAll(Rules.buildDeck(gameConfig));
-                    Collections.shuffle(pool);
+                    pool.addAll(Rules.buildDeck(matchConfig));
+                    shuffle(pool);
                     for (int i = 0; i < 5; i++) {
                         hand1.add(draw(pool));
                         hand2.add(draw(pool));
@@ -708,24 +879,24 @@ public class MainAgent extends Agent {
                         pile1.clear();
                         pointScored = true;
                         say(p1.name() + " scores a point (" + scores[1] + "/"
-                                + gameConfig.getPointsToWin() + "). " + p2.name() + ": "
-                                + scores[2] + "/" + gameConfig.getPointsToWin());
-                        if (scores[1] >= gameConfig.getPointsToWin()) winner = 1;
+                                + matchConfig.getPointsToWin() + "). " + p2.name() + ": "
+                                + scores[2] + "/" + matchConfig.getPointsToWin());
+                        if (scores[1] >= matchConfig.getPointsToWin()) winner = 1;
                     } else if (roundResult == Rules.Result.YOU && Rules.isWin(pile2)) {
                         scores[2]++;
                         pile2.clear();
                         pointScored = true;
                         say(p2.name() + " scores a point (" + scores[2] + "/"
-                                + gameConfig.getPointsToWin() + "). " + p1.name() + ": "
-                                + scores[1] + "/" + gameConfig.getPointsToWin());
-                        if (scores[2] >= gameConfig.getPointsToWin()) winner = 2;
+                                + matchConfig.getPointsToWin() + "). " + p1.name() + ": "
+                                + scores[1] + "/" + matchConfig.getPointsToWin());
+                        if (scores[2] >= matchConfig.getPointsToWin()) winner = 2;
                     }
                 } else {
                     if (c1 != null) say("Round " + round + ": " + p1.name() + " plays " + c1 + " with no opponent card");
                     if (c2 != null) say("Round " + round + ": " + p2.name() + " plays " + c2 + " with no opponent card");
                 }
 
-                boolean matchOver = winner != 0 || round == gameConfig.getMaxRounds();
+                boolean matchOver = winner != 0 || round == matchConfig.getMaxRounds();
                 sendGuiRound(matchNumber, round, c1, c2, roundResult,
                         pile1, pile2, hand2, matchOver, winner, false);
                 if (pointScored) {
@@ -740,11 +911,19 @@ public class MainAgent extends Agent {
             say("\n" + pileLine(p2, pile2));
             say(pileLine(p1, pile1));
             if (winner == 0) {
-                say("No winner after " + gameConfig.getMaxRounds() + " rounds");
+                say("No winner after " + matchConfig.getMaxRounds() + " rounds");
             } else {
                 say("The winner is... " + winnerLabel(winner == 1 ? p1 : p2));
             }
-            return winner;
+            return new MatchOutcome(winner, roundsPlayed, scores[1], scores[2]);
+        }
+
+        private void shuffle(List<Card> pool) {
+            if (trainingPlan == null) {
+                Collections.shuffle(pool);
+            } else {
+                trainingPlan.shuffle(pool);
+            }
         }
 
         /**
