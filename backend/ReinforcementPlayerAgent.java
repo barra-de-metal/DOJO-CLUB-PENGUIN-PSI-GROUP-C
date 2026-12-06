@@ -42,13 +42,18 @@ public class ReinforcementPlayerAgent extends PlayerAgent {
     }
 
     @Override
-    protected void onNewMatch(boolean training) {
+    protected void onNewMatch(boolean training, List<Card> pool) {
         trainingMatch = training;
         String mode = System.getProperty("dojo.rl.learn", "training");
         boolean learn = !"never".equals(mode) && ("always".equals(mode) || training);
         policy.setLearning(learn);
         policy.setExplore(learn);
-        policy.onMatchStart(myId);
+        policy.onMatchStart(myId, pool);
+    }
+
+    @Override
+    protected void onRoundResult(Card ownCard, Card opponentCard) {
+        policy.onRoundResult(ownCard, opponentCard);
     }
 
     @Override

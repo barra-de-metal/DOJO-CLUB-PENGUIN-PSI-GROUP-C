@@ -7,7 +7,8 @@
 //
 // Protocol (what it receives):
 //   INFORM  "Id#<n>"                                   -> your id (1 or 2)
-//   INFORM  "NewMatch#<id1>#<id2>[#train]"             -> a match starts ("train" = training series)
+//   INFORM  "NewMatch#<id1>#<id2>[#<train|play>[#<pool>]]" -> a match starts; "train" = training series;
+//                                                         <pool> = comma-separated cards of this match
 //   REQUEST "Hand#<hand>#<own pile>#<opponent pile>[#<ownScore>#<oppScore>#<pointsToWin>
 //            #<round>#<maxRounds>#<deckRemaining>]"    -> card lists are comma-separated
 //                                                         (empty pile = empty string); the score
@@ -56,6 +57,10 @@ public class PlayerAgent extends Agent {
        onTrainingComplete runs once after a train series ends and reports save success. */
     protected void onNewMatch() { }
     protected void onNewMatch(boolean training) { onNewMatch(); }
+    /* The pool is empty when the referee does not send it. */
+    protected void onNewMatch(boolean training, List<Card> pool) { onNewMatch(training); }
+    /* After each round with two cards: own card and opponent's card. */
+    protected void onRoundResult(Card ownCard, Card opponentCard) { }
     protected void onMatchOver(int winner) { }
     protected boolean onTrainingComplete() { return true; }
  
@@ -128,7 +133,8 @@ public class PlayerAgent extends Agent {
                 }
  
                 case "NewMatch":
-                    onNewMatch(parts.length > 3 && "train".equals(parts[3]));
+                    onNewMatch(parts.length > 3 && "train".equals(parts[3]),
+                            parts.length > 4 ? parseCards(parts[4]) : new ArrayList<Card>());
                     break;
  
                 case "MatchOver":
@@ -144,7 +150,19 @@ public class PlayerAgent extends Agent {
                     break;
                 }
 
-                // Results is ignored by default (a smarter agent could keep a history with it)
+                case "Results": {   // Results#<round>#<card1>,<card2>#<RES>; card1 belongs to player 1
+                    try {
+                        List<Card> played = parseCards(parts[2]);
+                        if (played.size() == 2 && (myId == 1 || myId == 2)) {
+                            onRoundResult(played.get(myId - 1), played.get(2 - myId));
+                        }
+                    } catch (RuntimeException e) {
+                        // A malformed Results message must not stop the agent.
+                    }
+                    break;
+                }
+
+                // Other messages are ignored by default
                 default:
                     break;
             }

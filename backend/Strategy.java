@@ -12,6 +12,12 @@ public interface Strategy {
     /* myId is 1 or 2. */
     default void onMatchStart(int myId) { }
 
+    /* Same, plus the pool the match is played with (empty if unknown). Override this one to use it. */
+    default void onMatchStart(int myId, List<Card> pool) { onMatchStart(myId); }
+
+    /* After every round in which both players played: the own card and the opponent's card. */
+    default void onRoundResult(Card ownCard, Card opponentCard) { }
+
     /* winner is 1, 2 or 0 (no winner). */
     default void onMatchOver(int winner) { }
 }

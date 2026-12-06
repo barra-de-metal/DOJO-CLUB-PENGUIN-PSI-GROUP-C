@@ -820,7 +820,8 @@ public class MainAgent extends Agent {
 
             p1.onMatchStart(1);
             p2.onMatchStart(2);
-            broadcast(trainingPlan != null ? "NewMatch#1#2#train" : "NewMatch#1#2");
+            broadcast("NewMatch#1#2#" + (trainingPlan != null ? "train" : "play")
+                    + "#" + join(matchConfig.getPoolCards()));
 
             // Finite pool: all cards are dealt once and removed from the pool when drawn.
             List<Card> pool = Rules.buildDeck(matchConfig);

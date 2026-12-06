@@ -55,10 +55,18 @@ It explores and keeps learning during "train" series, and plays its best card ot
 "p10:ReinforcementPlayerAgent".
 
 Protocol: "Hand#" messages now end with ownScore, oppScore, pointsToWin, round, maxRounds and
-cards left in the pool (see GameContext); "NewMatch" ends with "#train" during training.
+cards left in the pool (see GameContext); "NewMatch" ends with "#train" or "#play" followed by the comma-separated cards of the pool used
+in that match. "Results" (already sent) is parsed by PlayerAgent and handed to onRoundResult.
 Older agents ignore the extra fields. The "train" wizard also asks for the points to win and
 the random pool size (single value or range). Training CSV files have two new columns,
 pool_size and points_to_win. Random pools are regenerated until they contain a winning
 combination, so no training matches are wasted on pools nobody can win.
 The heuristic AIs live in Strategies.java and are shared by the JADE agents and the trainer;
 DefensivePlayerAgent now assumes card values 1-9 (it used 10).
+
+Card counting: CardTracker remembers the pool of the match and every card played (both cards of
+each round are announced), so ReinforcementPlayerAgent knows which cards the opponent can still
+hold. RLPolicy uses it to compute the real chance of winning each round and how much the opponent
+would gain if it wins, whatever pool is being used. If the pool is not sent (older MainAgent) it
+falls back to a generic deck. Policy files from before this change are rejected (format version 2);
+retrain with HeadlessTrainer.

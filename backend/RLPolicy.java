@@ -3,7 +3,9 @@
 //
 //  - Policy: softmax over the cards in hand. Every card is scored with a linear function of
 //    CARD_FEATURES features that describe (state, card): progress towards the own win,
-//    protection against the opponent's needs, value, score pressure...
+//    chance of winning the round, how much the opponent would gain if it wins, value, score pressure...
+//  - Card counting: CardTracker knows the pool of the match and every card already played, so the
+//    chance of winning a round is computed against the cards the opponent can really still have.
 //  - Learning: REINFORCE with a learned baseline (advantage = return - V(state)), advantage
 //    normalization per batch, entropy bonus and Adam. Updates happen every `batchSize` matches.
 //  - Reward: +1 / -1 at the end of the match (0 if nobody wins), plus a dense signal
@@ -25,8 +27,9 @@ import java.util.Random;
 
 public final class RLPolicy implements Strategy {
 
-    public static final int CARD_FEATURES = 12;
-    public static final int STATE_FEATURES = 7;
+    public static final int CARD_FEATURES = 16;
+    public static final int STATE_FEATURES = 9;
+    private static final String FORMAT_VERSION = "2";
 
     private static final double GAMMA = 0.99;
     private static final double WEIGHT_LIMIT = 25.0;
@@ -41,6 +44,7 @@ public final class RLPolicy implements Strategy {
     private final double[] v = new double[STATE_FEATURES];  // baseline weights
     private final Adam adam = new Adam(CARD_FEATURES);
     private final Random random;
+    private final CardTracker tracker = new CardTracker();
 
     private boolean learning = false;
     private boolean explore = false;
@@ -82,6 +86,8 @@ public final class RLPolicy implements Strategy {
         p.w[0] = 1.0;   // progress
         p.w[1] = 1.0;   // completes a pile
         p.w[2] = 0.5;   // value
+        p.w[3] = 0.5;   // chance of winning the round
+        p.w[5] = -1.0;  // opponent progress if it wins the round
         return p;
     }
 
@@ -109,9 +115,20 @@ public final class RLPolicy implements Strategy {
 
     @Override
     public void onMatchStart(int id) {
+        onMatchStart(id, new ArrayList<Card>());
+    }
+
+    @Override
+    public void onMatchStart(int id, List<Card> pool) {
         myId = id;
         steps.clear();
         hasLastScore = false;
+        tracker.reset(pool);
+    }
+
+    @Override
+    public void onRoundResult(Card ownCard, Card opponentCard) {
+        tracker.observe(ownCard, opponentCard);
     }
 
     @Override
@@ -186,6 +203,18 @@ public final class RLPolicy implements Strategy {
         double ownFrac = (double) ctx.ownScore / ctx.pointsToWin;
         double oppFrac = (double) ctx.oppScore / ctx.pointsToWin;
 
+        // Cards the opponent may still have (hand + deck), according to the card counter
+        List<Card> unseen = tracker.unseen(hand);
+        int unseenCount = unseen.size();
+        boolean[] oppProgress = new boolean[unseenCount];   // would this card bring the opponent closer?
+        boolean[] oppComplete = new boolean[unseenCount];   // would it complete the opponent's pile?
+        for (int u = 0; u < unseenCount; u++) {
+            int after = Rules.cardsToWinMask(oppMask | Rules.cardBit(unseen.get(u)));
+            oppProgress[u] = after < oppDistance;
+            oppComplete[u] = after == 0;
+        }
+
+        double poolSize = tracker.knowsPool() ? tracker.poolSize() : 36;
         state[0] = 1.0;
         state[1] = ownFrac;
         state[2] = oppFrac;
@@ -193,10 +222,8 @@ public final class RLPolicy implements Strategy {
         state[4] = oppClose;
         state[5] = ownFrac - oppFrac;
         state[6] = Math.min(1.0, (double) ctx.round / ctx.maxRounds);
-
-        double[] threat = Strategies.elementThreat(opp);
-        double totalThreat = 0;
-        for (double t : threat) totalThreat += t;
+        state[7] = Math.min(1.0, ctx.deckRemaining / poolSize);
+        state[8] = Math.min(1.0, poolSize / 50.0);
 
         double meanValue = 0;
         for (Card c : hand) meanValue += c.value;
@@ -205,15 +232,38 @@ public final class RLPolicy implements Strategy {
         double[][] rows = new double[hand.size()][CARD_FEATURES];
         for (int i = 0; i < hand.size(); i++) {
             Card c = hand.get(i);
-            int after = Rules.cardsToWinMask(ownMask | Rules.cardBit(c));
+            int pileMask = ownMask | Rules.cardBit(c);
+            int after = Rules.cardsToWinMask(pileMask);
             double progress = (before - after) / 3.0;
-            double protection = 0;
-            if (totalThreat > 0) {
-                for (Card.Element e : Card.Element.values()) {
-                    protection += threat[e.ordinal()] / totalThreat * Strategies.stopChance(c, e);
+
+            // Outcome of this card against every card the opponent may still hold
+            double wins = 0;
+            double ties = 0;
+            double leak = 0;            // opponent wins the round with a card that helps its pile
+            double leakComplete = 0;    // ... and that card completes its pile
+            for (int u = 0; u < unseenCount; u++) {
+                Rules.Result result = Rules.resolve(c, unseen.get(u));
+                if (result == Rules.Result.ENEMY) {
+                    wins++;
+                } else if (result == Rules.Result.TIE) {
+                    ties++;
+                } else {
+                    if (oppProgress[u]) leak++;
+                    if (oppComplete[u]) leakComplete++;
                 }
             }
-            double value = c.value / 10.0;
+            double winProb = (wins + 0.5 * ties) / unseenCount;
+            leak /= unseenCount;
+            leakComplete /= unseenCount;
+
+            // How likely a later card helps the own pile once this card is in it
+            double ownAvail = 0;
+            if (after > 0) {
+                for (int u = 0; u < unseenCount; u++) {
+                    if (Rules.cardsToWinMask(pileMask | Rules.cardBit(unseen.get(u))) < after) ownAvail++;
+                }
+                ownAvail /= unseenCount;
+            }
 
             // Elements still in hand once this card is gone (flexibility for later rounds)
             boolean[] left = new boolean[Card.Element.values().length];
@@ -225,19 +275,24 @@ public final class RLPolicy implements Strategy {
                 }
             }
 
+            double completes = after == 0 ? 1.0 : 0.0;
             double[] f = rows[i];
             f[0] = progress;
-            f[1] = after == 0 ? 1.0 : 0.0;
-            f[2] = value;
-            f[3] = protection;
-            f[4] = progress * ownFrac;
-            f[5] = protection * oppClose;
-            f[6] = protection * oppFrac;
-            f[7] = progress * oppClose;
-            f[8] = value * oppClose;
-            f[9] = (c.value - meanValue) / 10.0;
-            f[10] = distinct / 3.0;
-            f[11] = (after == 0 ? 1.0 : 0.0) * oppFrac;
+            f[1] = completes;
+            f[2] = c.value / 10.0;
+            f[3] = winProb;
+            f[4] = winProb * progress;
+            f[5] = leak;
+            f[6] = leakComplete;
+            f[7] = leak * oppFrac;
+            f[8] = leakComplete * oppFrac;
+            f[9] = progress * ownFrac;
+            f[10] = winProb * oppClose;
+            f[11] = (c.value - meanValue) / 10.0;
+            f[12] = distinct / 3.0;
+            f[13] = completes * winProb;
+            f[14] = ownAvail;
+            f[15] = progress * oppClose;
         }
         return rows;
     }
@@ -376,7 +431,7 @@ public final class RLPolicy implements Strategy {
 
     public void save(Path file) throws IOException {
         Properties p = new Properties();
-        p.setProperty("version", "1");
+        p.setProperty("version", FORMAT_VERSION);
         for (int i = 0; i < CARD_FEATURES; i++) p.setProperty("w." + i, Double.toString(w[i]));
         for (int i = 0; i < STATE_FEATURES; i++) p.setProperty("v." + i, Double.toString(v[i]));
         p.setProperty("matches", Long.toString(matches));
@@ -407,6 +462,11 @@ public final class RLPolicy implements Strategy {
         Properties p = new Properties();
         try (InputStream in = Files.newInputStream(file)) {
             p.load(in);
+        }
+        if (!FORMAT_VERSION.equals(p.getProperty("version"))) {
+            throw new IllegalArgumentException("Policy file has format version '"
+                    + p.getProperty("version") + "'; expected " + FORMAT_VERSION
+                    + " (retrain, the features changed)");
         }
         double[] newW = new double[CARD_FEATURES];
         double[] newV = new double[STATE_FEATURES];

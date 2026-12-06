@@ -30,8 +30,9 @@ public final class MatchSimulator {
 
     public static Result play(GameConfig config, Strategy s1, Strategy s2,
                               Consumer<List<Card>> shuffler) {
-        s1.onMatchStart(1);
-        s2.onMatchStart(2);
+        List<Card> poolCards = config.getPoolCards();
+        s1.onMatchStart(1, poolCards);
+        s2.onMatchStart(2, poolCards);
 
         List<Card> pool = Rules.buildDeck(config);
         shuffler.accept(pool);
@@ -76,6 +77,8 @@ public final class MatchSimulator {
             if (c2 != null && !pool.isEmpty()) hand2.add(pool.remove(pool.size() - 1));
 
             if (c1 != null && c2 != null) {
+                s1.onRoundResult(c1, c2);
+                s2.onRoundResult(c2, c1);
                 Rules.Result result = Rules.resolve(c1, c2);
                 if (result == Rules.Result.ENEMY) {
                     pile1.add(c1);
