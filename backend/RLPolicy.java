@@ -27,9 +27,9 @@ import java.util.Random;
 
 public final class RLPolicy implements Strategy {
 
-    public static final int CARD_FEATURES = 16;
+    public static final int CARD_FEATURES = 18;
     public static final int STATE_FEATURES = 9;
-    private static final String FORMAT_VERSION = "2";
+    private static final String FORMAT_VERSION = "3";
 
     private static final double GAMMA = 0.99;
     private static final double WEIGHT_LIMIT = 25.0;
@@ -293,6 +293,8 @@ public final class RLPolicy implements Strategy {
             f[13] = completes * winProb;
             f[14] = ownAvail;
             f[15] = progress * oppClose;
+            f[16] = leak * ownFrac;
+            f[17] = progress * oppFrac;
         }
         return rows;
     }
