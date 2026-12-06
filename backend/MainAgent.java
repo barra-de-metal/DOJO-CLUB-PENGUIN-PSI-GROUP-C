@@ -18,11 +18,13 @@ import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
+import java.util.function.IntConsumer;
 
 /* MAIN AGENT: acts as the referee for the Dojo. Deals hands, resolves rounds, and determines the match winner.
    Available commands:
         - new: play against an AI or let two AIs play each other.
         - train: run AI training matches with configurable card pools.
+        - meta: meta-training; every selected AI plays every other one (round robin) so they train each other.
         - players: list all available players.
         - debug: toggle debug mode to show or hide AI-vs-AI match messages. */
 
@@ -87,8 +89,8 @@ public class MainAgent extends Agent {
         updatePlayers();
         registerGuiController();
         terminal.print("Agent " + getAID().getName() + " is ready.");
-        terminal.print("Type 'new' for a match, 'train' for AI training, 'players' to list AIs,"
-                + " or 'debug' to toggle debug mode.");
+        terminal.print("Type 'new' for a match, 'train' for AI training, 'meta' for all-vs-all"
+                + " meta-training, 'players' to list AIs, or 'debug' to toggle debug mode.");
         addBehaviour(new CyclicBehaviour(this) {
             @Override
             public void action() {
@@ -235,6 +237,9 @@ public class MainAgent extends Agent {
             case "train":
                 trainGames();
                 break;
+            case "meta":
+                metaTrainGames();
+                break;
             case "debug":   // DEBUG: toggle debug mode
                 debug = !debug;
                 terminal.print("Debug mode " + (debug ? "ON" : "OFF"));
@@ -246,7 +251,7 @@ public class MainAgent extends Agent {
                 }
                 break;
             default:
-                terminal.print("Unknown command. Type 'new', 'train', 'players' or 'debug'.");
+                terminal.print("Unknown command. Type 'new', 'train', 'meta', 'players' or 'debug'.");
         }
     }
 
@@ -353,6 +358,59 @@ public class MainAgent extends Agent {
         }
     }
 
+    // Select several AIs (at least two) by list number or name, or "all".
+    private List<PlayerInfo> askPlayers(String title) {
+        while (true) {
+            terminal.print(title + ":");
+            for (int i = 0; i < players.size(); i++) {
+                terminal.print("  " + (i + 1) + ") " + players.get(i).name()
+                        + " [" + players.get(i).strategy + "]");
+            }
+            String in = readLine("Choose at least two (numbers or names separated by commas, or 'all'): ");
+            List<PlayerInfo> chosen = new ArrayList<>();
+            boolean valid = true;
+            if (in.equalsIgnoreCase("all")) {
+                chosen.addAll(players);
+            } else {
+                for (String token : in.split("[,\\s]+")) {
+                    if (token.isEmpty()) continue;
+                    PlayerInfo found = null;
+                    try {
+                        int idx = Integer.parseInt(token);
+                        if (idx >= 1 && idx <= players.size()) found = players.get(idx - 1);
+                    } catch (NumberFormatException e) {
+                        for (PlayerInfo p : players) {
+                            if (p.name().equalsIgnoreCase(token)) found = p;
+                        }
+                    }
+                    if (found == null || chosen.contains(found)) {
+                        valid = false;
+                        break;
+                    }
+                    chosen.add(found);
+                }
+            }
+            if (valid && chosen.size() >= 2) return chosen;
+            terminal.print("Invalid choice: pick at least two different AIs from the list.");
+        }
+    }
+
+    // Ask into how many blocks (cycles) the matches of every pair are split.
+    private int askCycles(int matchesPerPair) {
+        int suggested = Math.min(10, matchesPerPair);
+        while (true) {
+            String in = readLine("Cycles through all the pairs (blank = " + suggested
+                    + ", 1 = each pair plays all its matches in one block): ");
+            if (in.isEmpty()) return suggested;
+            try {
+                int n = Integer.parseInt(in);
+                if (n >= 1 && n <= matchesPerPair) return n;
+            } catch (NumberFormatException e) {
+            }
+            terminal.print("Please enter a number from 1 to " + matchesPerPair + ".");
+        }
+    }
+
     // Start a new game.
     private void newGame() {
         if (running) {
@@ -412,64 +470,125 @@ public class MainAgent extends Agent {
             int matches = askInt("Number of training matches (1-" + MAX_MATCHES + "): ",
                     1, MAX_MATCHES);
 
-            List<String> predefinedPools = TrainingPlan.findPredefinedPools(gameConfig);
-            terminal.print(predefinedPools.isEmpty()
-                    ? "No custom pools found; the current game.properties remains available."
-                    : "Predefined pools: " + String.join(", ", predefinedPools));
-            terminal.print("Pool mode: 1) current game.properties  2) random each match"
-                    + "  3) cycle predefined pools  4) mix predefined and random");
-            int selectedMode = askInt("Choose pool mode (1-4): ", 1, 4);
-            TrainingPlan.Mode mode = TrainingPlan.Mode.values()[selectedMode - 1];
-            if (mode == TrainingPlan.Mode.PREDEFINED && predefinedPools.isEmpty()) {
-                terminal.print("Add at least one .properties file under the pools folder first.");
+            TrainingSetup setup = askTrainingSetup();
+            if (setup == null) {
                 return;
             }
 
-            long seed;
-            while (true) {
-                String value = readLine("Random seed (blank for a new seed): ");
-                if (value.isEmpty()) {
-                    seed = new Random().nextLong();
-                    break;
-                }
-                try {
-                    seed = Long.parseLong(value);
-                    break;
-                } catch (NumberFormatException e) {
-                    terminal.print("Please enter a valid integer seed or leave it blank.");
-                }
-            }
-
-            TrainingPlan.Options options = TrainingPlan.Options.defaults();
-            while (true) {
-                try {
-                    int[] points = TrainingPlan.parseRange(readLine(
-                            "Points to win (blank = from config, N or MIN-MAX, e.g. 3-6): "));
-                    if (points != null) options = options.withPoints(points[0], points[1]);
-                    if (mode == TrainingPlan.Mode.RANDOM || mode == TrainingPlan.Mode.MIXED) {
-                        int[] size = TrainingPlan.parseRange(readLine(
-                                "Random pool size (blank = from config, N or MIN-MAX, e.g. 24-48): "));
-                        if (size != null) options = options.withPoolSize(size[0], size[1]);
-                    }
-                    break;
-                } catch (IllegalArgumentException e) {
-                    terminal.print(e.getMessage());
-                    options = TrainingPlan.Options.defaults();
-                }
-            }
-
-            TrainingPlan plan = TrainingPlan.create(gameConfig, mode, seed, options);
+            TrainingPlan plan = TrainingPlan.create(gameConfig, setup.mode, setup.seed, setup.options);
             Path outputDirectory = gameConfig.getSource().getParent().resolve("training-results");
             TrainingLog log = TrainingLog.create(outputDirectory);
             running = true;
-            terminal.print("Starting training with seed " + seed + ".");
+            terminal.print("Starting training with seed " + setup.seed + ".");
             terminal.print("Per-match results will be saved to " + log.getPath());
             addBehaviour(new MatchManager(new AgentParticipant(first), new AgentParticipant(second),
-                    matches, null, null, plan, log, seed));
+                    matches, null, null, plan, log, setup.seed));
         } catch (WizardCancelled e) {
             terminal.print("\nTraining cancelled.");
         } catch (IOException | IllegalArgumentException | IllegalStateException e) {
             terminal.error("Unable to start training: " + e.getMessage());
+        } finally {
+            awaitingHumanInput = false;
+        }
+    }
+
+    /* POOL, SEED AND LIMITS: the questions shared by 'train' and 'meta' */
+    private static final class TrainingSetup {
+        final TrainingPlan.Mode mode;
+        final long seed;
+        final TrainingPlan.Options options;
+
+        TrainingSetup(TrainingPlan.Mode mode, long seed, TrainingPlan.Options options) {
+            this.mode = mode;
+            this.seed = seed;
+            this.options = options;
+        }
+    }
+
+    // Returns null if the chosen pool mode cannot be used.
+    private TrainingSetup askTrainingSetup() throws IOException {
+        List<String> predefinedPools = TrainingPlan.findPredefinedPools(gameConfig);
+        terminal.print(predefinedPools.isEmpty()
+                ? "No custom pools found; the current game.properties remains available."
+                : "Predefined pools: " + String.join(", ", predefinedPools));
+        terminal.print("Pool mode: 1) current game.properties  2) random each match"
+                + "  3) cycle predefined pools  4) mix predefined and random");
+        int selectedMode = askInt("Choose pool mode (1-4): ", 1, 4);
+        TrainingPlan.Mode mode = TrainingPlan.Mode.values()[selectedMode - 1];
+        if (mode == TrainingPlan.Mode.PREDEFINED && predefinedPools.isEmpty()) {
+            terminal.print("Add at least one .properties file under the pools folder first.");
+            return null;
+        }
+
+        long seed;
+        while (true) {
+            String value = readLine("Random seed (blank for a new seed): ");
+            if (value.isEmpty()) {
+                seed = new Random().nextLong();
+                break;
+            }
+            try {
+                seed = Long.parseLong(value);
+                break;
+            } catch (NumberFormatException e) {
+                terminal.print("Please enter a valid integer seed or leave it blank.");
+            }
+        }
+
+        TrainingPlan.Options options = TrainingPlan.Options.defaults();
+        while (true) {
+            try {
+                int[] points = TrainingPlan.parseRange(readLine(
+                        "Points to win (blank = from config, N or MIN-MAX, e.g. 3-6): "));
+                if (points != null) options = options.withPoints(points[0], points[1]);
+                if (mode == TrainingPlan.Mode.RANDOM || mode == TrainingPlan.Mode.MIXED) {
+                    int[] size = TrainingPlan.parseRange(readLine(
+                            "Random pool size (blank = from config, N or MIN-MAX, e.g. 24-48): "));
+                    if (size != null) options = options.withPoolSize(size[0], size[1]);
+                }
+                break;
+            } catch (IllegalArgumentException e) {
+                terminal.print(e.getMessage());
+                options = TrainingPlan.Options.defaults();
+            }
+        }
+
+        return new TrainingSetup(mode, seed, options);
+    }
+
+    /* META-TRAINING: every selected AI plays every other one. With 3 AIs and 10000 matches per pair,
+       A-B, A-C and B-C play 10000 matches each (30000 in total) and the AIs learn from each other. */
+    private void metaTrainGames() {
+        if (running) {
+            terminal.print("There's already a match or training series running.");
+            return;
+        }
+        updatePlayers();
+        if (players.size() < 2) {
+            terminal.print("Two PlayerAgents are needed for meta-training (found " + players.size() + ")");
+            return;
+        }
+
+        awaitingHumanInput = true;
+        try {
+            List<PlayerInfo> selected = askPlayers("Meta-training AIs");
+            int matchesPerPair = askInt("Training matches for EACH pair of AIs (1-" + MAX_MATCHES + "): ",
+                    1, MAX_MATCHES);
+            int cycles = askCycles(matchesPerPair);
+            TrainingSetup setup = askTrainingSetup();
+            if (setup == null) {
+                return;
+            }
+
+            MetaTrainingPlan schedule = MetaTrainingPlan.create(selected.size(), matchesPerPair, cycles);
+            Path outputDirectory = gameConfig.getSource().getParent().resolve("training-results");
+            TrainingLog log = TrainingLog.create(outputDirectory);
+            running = true;
+            addBehaviour(new MetaTrainingManager(selected, schedule, setup, log));
+        } catch (WizardCancelled e) {
+            terminal.print("\nMeta-training cancelled.");
+        } catch (IOException | IllegalArgumentException | IllegalStateException e) {
+            terminal.error("Unable to start meta-training: " + e.getMessage());
         } finally {
             awaitingHumanInput = false;
         }
@@ -668,12 +787,15 @@ public class MainAgent extends Agent {
         private Participant p2;
         private final int iterations;
         private final boolean vsHuman;
-        private final boolean quiet; 
+        private boolean quiet;
         private final AID guiController;
         private final String guiSession;
         private final TrainingPlan trainingPlan;
         private final TrainingLog trainingLog;
         private final long trainingSeed;
+        private boolean metaSeries = false;        // one block of a meta-training: no per-series output
+        private int logOffset = 0;                 // match numbers in the shared log continue after this one
+        private IntConsumer matchListener = null;  // called with the match number after every match
 
         MatchManager(Participant p1, Participant p2, int iterations) {
             this(p1, p2, iterations, null, null, null, null, 0L);
@@ -718,6 +840,22 @@ public class MainAgent extends Agent {
             return true;
         }
 
+        /* Marks this series as one block of a meta-training: it prints nothing by itself, does not close
+           the (shared) log and numbers its matches after `logOffset`. `listener` receives the match
+           number (1..iterations) after every match. */
+        MatchManager asMetaSeries(int logOffset, IntConsumer listener) {
+            this.metaSeries = true;
+            this.quiet = true;
+            this.logOffset = logOffset;
+            this.matchListener = listener;
+            return this;
+        }
+
+        /* Plays the whole series in the calling thread. Returns the wins: [0] no winner, [1] p1, [2] p2. */
+        int[] runSeries() throws IOException {
+            return playSeriesWithLog();
+        }
+
         /* FINAL STATISTICS */
         private void playSeries() throws IOException {
             try (TrainingLog ignored = trainingLog) {
@@ -728,13 +866,13 @@ public class MainAgent extends Agent {
             }
         }
 
-        private void playSeriesWithLog() throws IOException {
+        private int[] playSeriesWithLog() throws IOException {
             int[] wins = new int[3];   // [0] no winner, [1] p1 wins, [2] p2 wins
             int step = Math.max(1, iterations / 10);
 
             sendGuiEvent("GUI_SERIES_STARTED#" + guiSession + "#" + iterations + "#"
                     + p1.name() + "#" + p2.name());
-            if (quiet) {
+            if (quiet && !metaSeries) {
                 terminal.print("\nPlaying " + iterations + " matches: " + p1.describe() + " vs " + p2.describe());
             }
             for (int m = 1; m <= iterations; m++) {
@@ -762,7 +900,7 @@ public class MainAgent extends Agent {
                             ? 3 - outcome.winner : outcome.winner;
                     wins[seriesWinner]++;
                     if (trainingLog != null) {
-                        trainingLog.write(m, poolName, seriesPlayer1.name(), seriesPlayer2.name(),
+                        trainingLog.write(logOffset + m, poolName, seriesPlayer1.name(), seriesPlayer2.name(),
                                 seriesWinner, seriesWinner == 0 ? "No winner"
                                         : seriesWinner == 1 ? seriesPlayer1.name() : seriesPlayer2.name(),
                                 outcome.rounds,
@@ -777,8 +915,11 @@ public class MainAgent extends Agent {
                 }
                 sendGuiEvent("GUI_PROGRESS#" + guiSession + "#" + m + "#" + iterations
                         + "#" + wins[0] + "#" + wins[1] + "#" + wins[2]);
-                if (quiet && m % step == 0) {
+                if (quiet && !metaSeries && m % step == 0) {
                     terminal.print("Progress: " + m + "/" + iterations);
+                }
+                if (matchListener != null) {
+                    matchListener.accept(m);
                 }
             }
             if (trainingPlan != null) {
@@ -789,11 +930,12 @@ public class MainAgent extends Agent {
                             + " Per-match journal entries remain saved.");
                 }
             }
-            if (iterations > 1) {
+            if (iterations > 1 && !metaSeries) {
                 printStats(wins);
             }
             sendGuiEvent("GUI_SERIES_DONE#" + guiSession + "#" + iterations + "#"
                     + wins[0] + "#" + wins[1] + "#" + wins[2]);
+            return wins;
         }
 
         private void printStats(int[] wins) {
@@ -1002,6 +1144,98 @@ public class MainAgent extends Agent {
             if (p instanceof HumanParticipant || p instanceof GuiHumanParticipant) return "You";
             if (vsHuman) return "Herbert the polar bear";
             return p.name();
+        }
+    }
+
+    /* META-TRAINING MANAGER: plays the schedule of a MetaTrainingPlan block by block.
+       Each block is a normal training series (MatchManager) between two of the selected AIs. */
+    private class MetaTrainingManager extends SimpleBehaviour {
+
+        private final List<PlayerInfo> selected;
+        private final MetaTrainingPlan schedule;
+        private final TrainingSetup setup;
+        private final TrainingLog log;
+
+        MetaTrainingManager(List<PlayerInfo> selected, MetaTrainingPlan schedule,
+                            TrainingSetup setup, TrainingLog log) {
+            this.selected = selected;
+            this.schedule = schedule;
+            this.setup = setup;
+            this.log = log;
+        }
+
+        @Override
+        public void action() {
+            try {
+                playLeague();
+            } catch (IOException e) {
+                terminal.error("Training results could not be written: " + e.getMessage());
+            } finally {
+                running = false;
+            }
+        }
+
+        @Override
+        public boolean done() {
+            return true;
+        }
+
+        private void playLeague() throws IOException {
+            List<String> names = new ArrayList<>();
+            List<String> details = new ArrayList<>();
+            for (PlayerInfo p : selected) {
+                names.add(p.name());
+                details.add("[" + p.strategy + "]");
+            }
+            MetaTrainingPlan.League league = schedule.newLeague(names, details);
+            final int total = schedule.totalMatches();
+            final int progressStep = Math.max(1, total / 10);
+
+            terminal.print("\nMeta-training: " + selected.size() + " AIs, " + schedule.pairCount()
+                    + (schedule.pairCount() == 1 ? " pair x " : " pairs x ") + schedule.matchesPerPair()
+                    + " matches = " + total + " matches in "
+                    + schedule.cycles() + (schedule.cycles() == 1 ? " cycle" : " cycles")
+                    + ", seed " + setup.seed + ".");
+            terminal.print("Per-match results will be saved to " + log.getPath());
+
+            long started = System.nanoTime();
+            int done = 0;
+            try (TrainingLog ignored = log) {
+                List<MetaTrainingPlan.Fixture> fixtures = schedule.fixtures();
+                for (int f = 0; f < fixtures.size(); f++) {
+                    final MetaTrainingPlan.Fixture fixture = fixtures.get(f);
+                    final int before = done;
+                    PlayerInfo a = selected.get(fixture.first);
+                    PlayerInfo b = selected.get(fixture.second);
+
+                    // Every block gets its own pool sequence; the seed column of the CSV holds this seed.
+                    long blockSeed = setup.seed + f;
+                    TrainingPlan plan = TrainingPlan.create(gameConfig, setup.mode, blockSeed, setup.options);
+                    int[] wins = new MatchManager(new AgentParticipant(a), new AgentParticipant(b),
+                            fixture.matches, null, null, plan, log, blockSeed)
+                            .asMetaSeries(before, m -> {
+                                int global = before + m;
+                                if (m < fixture.matches && global % progressStep == 0) {
+                                    terminal.print(String.format("Progress: %d/%d (%.0f%%)",
+                                            global, total, 100.0 * global / total));
+                                }
+                            })
+                            .runSeries();
+
+                    league.record(fixture.first, fixture.second, wins[1], wins[2], wins[0]);
+                    done += fixture.matches;
+                    terminal.print(String.format(
+                            "[cycle %d/%d] %s vs %s: %d matches -> %s %d, %s %d, no winner %d   (%d/%d, %.0f%%)",
+                            fixture.cycle, schedule.cycles(), a.name(), b.name(), fixture.matches,
+                            a.name(), wins[1], b.name(), wins[2], wins[0],
+                            done, total, 100.0 * done / total));
+                }
+            }
+
+            double seconds = (System.nanoTime() - started) / 1e9;
+            terminal.print(String.format("%n=== Meta-training finished: %d matches in %.1f s ===", total, seconds));
+            terminal.print(league.format());
+            terminal.print("Training results saved to " + log.getPath());
         }
     }
 

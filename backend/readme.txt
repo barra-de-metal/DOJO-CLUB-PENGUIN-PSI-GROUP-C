@@ -70,3 +70,29 @@ hold. RLPolicy uses it to compute the real chance of winning each round and how 
 would gain if it wins, whatever pool is being used. If the pool is not sent (older MainAgent) it
 falls back to a generic deck. Policy files from before this change are rejected (format version 2);
 retrain with HeadlessTrainer.
+
+Meta-training (all vs all)
+--------------------------
+Lets several AIs train each other: every selected AI plays every other one (round robin).
+1. Start MainAgent and at least two PlayerAgents as usual.
+2. Enter "meta" in the MainAgent terminal and answer the wizard:
+   - AIs: numbers or names separated by commas ("1,2,3" or "p1,p2,p3"), or "all". At least two.
+   - Matches for EACH pair: with 3 AIs and 10000 matches, 1 vs 2, 1 vs 3 and 2 vs 3 play 10000
+     matches each (30000 in total). N AIs make N*(N-1)/2 pairs.
+   - Cycles: the matches of every pair are split into this many blocks, and each cycle plays all
+     the pairs once before the next cycle starts (blank = 10, or fewer if there are fewer matches).
+     1 = each pair plays all its matches in one block (1 vs 2 x10000, then 1 vs 3 x10000, ...).
+     With several cycles a learning AI keeps meeting every opponent, so it does not forget one
+     while it trains against another (same reason as keeping every opponent in each stage of
+     training-schedule.properties). The total number of matches per pair does not change.
+   - Pool mode, seed, points to win and random pool size: the same questions as "train".
+3. Every block is a normal training series: the learning AIs (ReinforcementPlayerAgent,
+   AdaptivePlayerAgent) keep learning and save their state at the end of each block. Sides
+   alternate every match.
+4. A single CSV for the whole meta-training is written to backend\training-results\ (match numbers
+   continue from 1 to the total; the seed column holds the seed of that block: <seed> + block
+   index, starting at 0, in schedule order). Progress is printed every 10% and after each block;
+   at the end the terminal shows a ranking and a head-to-head table.
+The schedule and the tables live in MetaTrainingPlan.java (no JADE needed); the wizard and the
+behaviour that plays the blocks are in MainAgent.java ("meta" command, MetaTrainingManager).
+Meta-training goes through JADE like "train" (ACL messages), so it is much slower than HeadlessTrainer.
