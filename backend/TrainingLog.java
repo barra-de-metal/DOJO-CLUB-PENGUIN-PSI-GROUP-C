@@ -29,7 +29,7 @@ public final class TrainingLog implements AutoCloseable {
         BufferedWriter writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8,
                 StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
         try {
-            writer.write("match,pool,player1,player2,winner_id,winner,rounds,player1_points,player2_points,seed");
+            writer.write("match,pool,player1,player2,winner_id,winner,rounds,player1_points,player2_points,seed,pool_size,points_to_win");
             writer.newLine();
             writer.flush();
             return new TrainingLog(path, writer);
@@ -49,10 +49,12 @@ public final class TrainingLog implements AutoCloseable {
 
     public void write(int match, String pool, String player1, String player2,
                       int winnerId, String winnerName, int rounds,
-                      int player1Points, int player2Points, long seed) throws IOException {
+                      int player1Points, int player2Points, long seed,
+                      int poolSize, int pointsToWin) throws IOException {
         writer.write(match + "," + csv(pool) + "," + csv(player1) + "," + csv(player2)
                 + "," + winnerId + "," + csv(winnerName) + "," + rounds
-                + "," + player1Points + "," + player2Points + "," + seed);
+                + "," + player1Points + "," + player2Points + "," + seed
+                + "," + poolSize + "," + pointsToWin);
         writer.newLine();
         writer.flush();
     }

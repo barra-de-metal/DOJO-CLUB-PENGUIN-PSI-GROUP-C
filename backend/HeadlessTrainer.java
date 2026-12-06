@@ -1,0 +1,237 @@
+// HeadlessTrainer.java
+// Trains and evaluates AIs without JADE: thousands of matches per second instead of ACL messages.
+// Usage: java -cp . HeadlessTrainer [training-schedule.properties]
+// See training-schedule.properties for the stage format.
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Properties;
+import java.util.Random;
+
+public final class HeadlessTrainer {
+
+    private final Properties props;
+    private final GameConfig base;
+    private final long seed;
+    private final RLPolicy policy;
+    private final Path policyOut;
+    private final int selfRefresh;
+    private final Random opponentRandom;
+    private RLPolicy frozen;
+
+    private HeadlessTrainer(Properties props) throws IOException {
+        this.props = props;
+        String configPath = props.getProperty("config", "").trim();
+        this.base = configPath.isEmpty() ? GameConfig.load() : GameConfig.load(Paths.get(configPath));
+        this.seed = Long.parseLong(props.getProperty("seed", Long.toString(System.nanoTime())).trim());
+        this.opponentRandom = new Random(seed ^ 0x5DEECE66DL);
+        this.selfRefresh = Integer.parseInt(props.getProperty("selfplay.refresh", "2000").trim());
+
+        String learningDir = System.getProperty("dojo.learning.dir", "learning");
+        this.policyOut = Paths.get(props.getProperty("rl.out", learningDir + "/rl-policy.properties").trim());
+
+        boolean prior = Boolean.parseBoolean(props.getProperty("rl.prior", "true").trim());
+        this.policy = prior ? RLPolicy.withPrior(seed) : new RLPolicy(seed);
+        String in = props.getProperty("rl.in", "").trim();
+        if (!in.isEmpty()) {
+            policy.load(Paths.get(in));
+            System.out.println("Loaded policy from " + in);
+        }
+        policy.setLearningRate(Double.parseDouble(props.getProperty("rl.lr", "0.02").trim()));
+        policy.setBatchSize(Integer.parseInt(props.getProperty("rl.batch", "32").trim()));
+        policy.setEntropyBonus(Double.parseDouble(props.getProperty("rl.entropy", "0.01").trim()));
+        this.frozen = policy.snapshot(seed + 1);
+    }
+
+    public static void main(String[] args) throws Exception {
+        Path file = Paths.get(args.length > 0 ? args[0] : "training-schedule.properties");
+        Properties props = new Properties();
+        try (java.io.Reader reader = Files.newBufferedReader(file)) {
+            props.load(reader);
+        }
+        new HeadlessTrainer(props).run();
+    }
+
+    private void run() throws IOException {
+        System.out.println("Seed " + seed + "; base config " + base.getSource());
+        System.out.println("\n=== Evaluation before training ===");
+        evaluate();
+
+        for (int stage = 1; props.getProperty("stage." + stage + ".matches") != null; stage++) {
+            runStage(stage);
+            policy.flush();
+            policy.save(policyOut);
+            System.out.println("Policy saved to " + policyOut + "  (" + policy.describe() + ")");
+            System.out.println("\n=== Evaluation after stage " + stage + " ===");
+            evaluate();
+        }
+    }
+
+    /* ---------- Training ---------- */
+
+    private void runStage(int stage) throws IOException {
+        String prefix = "stage." + stage + ".";
+        String name = props.getProperty(prefix + "name", "stage " + stage).trim();
+        int matches = Integer.parseInt(props.getProperty(prefix + "matches").trim());
+        TrainingPlan.Mode mode = TrainingPlan.Mode.valueOf(
+                props.getProperty(prefix + "pool", "current").trim().toUpperCase());
+        TrainingPlan.Options options = options(prefix);
+        List<String[]> pairs = parsePairs(props.getProperty(prefix + "pairs", "rl/random"));
+
+        TrainingPlan plan = TrainingPlan.create(base, mode, seed + stage, options);
+        boolean writeLog = Boolean.parseBoolean(props.getProperty("log", "true").trim());
+        TrainingLog log = writeLog
+                ? TrainingLog.create(base.getSource().getParent().resolve("training-results")) : null;
+
+        System.out.println("\n=== Stage " + stage + ": " + name + " (" + matches + " matches, pool="
+                + mode + ", pairs=" + props.getProperty(prefix + "pairs", "rl/random") + ") ===");
+        if (log != null) System.out.println("Per-match results: " + log.getPath());
+
+        String stageRate = props.getProperty(prefix + "lr");
+        if (stageRate != null) policy.setLearningRate(Double.parseDouble(stageRate.trim()));
+        policy.setLearning(true);
+        policy.setExplore(true);
+        frozen = policy.snapshot(seed + 1000L * stage);
+
+        int[][] window = new int[pairs.size()][3];   // [pair][first wins, second wins, no winner]
+        int step = Math.max(1, matches / 10);
+        long started = System.nanoTime();
+        try {
+            for (int m = 1; m <= matches; m++) {
+                int pairIndex = (m - 1) % pairs.size();
+                String[] pair = pairs.get(pairIndex);
+                boolean swapped = m % 2 == 0;
+                TrainingPlan.Selection selection = plan.next(m);
+                GameConfig config = selection.getConfig();
+
+                Strategy first = strategy(pair[0]);
+                Strategy second = strategy(pair[1]);
+                Strategy s1 = swapped ? second : first;
+                Strategy s2 = swapped ? first : second;
+                MatchSimulator.Result result = MatchSimulator.play(config, s1, s2, plan::shuffle);
+
+                int pairWinner = swapped && result.winner != 0 ? 3 - result.winner : result.winner;
+                window[pairIndex][pairWinner == 0 ? 2 : pairWinner - 1]++;
+                if (log != null) {
+                    log.write(m, selection.getName(), pair[swapped ? 1 : 0], pair[swapped ? 0 : 1],
+                            result.winner, result.winner == 0 ? "No winner"
+                                    : pair[(result.winner == 1) != swapped ? 0 : 1],
+                            result.rounds, result.player1Points, result.player2Points, seed,
+                            config.getPoolCards().size(), config.getPointsToWin());
+                }
+                if (selfRefresh > 0 && m % selfRefresh == 0) {
+                    frozen = policy.snapshot(seed + 1000L * stage + m);
+                }
+                if (m % step == 0) {
+                    printWindow(m, matches, pairs, window);
+                    window = new int[pairs.size()][3];
+                }
+            }
+        } finally {
+            if (log != null) log.close();
+        }
+        double seconds = (System.nanoTime() - started) / 1e9;
+        System.out.printf("Stage finished in %.1f s (%.0f matches/s)%n", seconds, matches / seconds);
+    }
+
+    private TrainingPlan.Options options(String prefix) {
+        TrainingPlan.Options options = TrainingPlan.Options.defaults();
+        int[] points = TrainingPlan.parseRange(props.getProperty(prefix + "points"));
+        if (points != null) options = options.withPoints(points[0], points[1]);
+        int[] size = TrainingPlan.parseRange(props.getProperty(prefix + "poolSize"));
+        if (size != null) options = options.withPoolSize(size[0], size[1]);
+        return options;
+    }
+
+    private static List<String[]> parsePairs(String text) {
+        List<String[]> pairs = new ArrayList<>();
+        for (String entry : text.split(",")) {
+            String[] sides = entry.trim().split("/");
+            if (sides.length != 2) {
+                throw new IllegalArgumentException("Pairs must look like rl/aggressive, got: " + entry);
+            }
+            sides[0] = sides[0].trim();
+            sides[1] = sides[1].trim();
+            if (sides[0].equals("rl") && sides[1].equals("rl")) {
+                throw new IllegalArgumentException("Use rl/self for self-play, not rl/rl");
+            }
+            pairs.add(sides);
+        }
+        return pairs;
+    }
+
+    /* "rl" = the learner, "self" = frozen copy of the learner, otherwise a heuristic. */
+    private Strategy strategy(String spec) {
+        switch (spec) {
+            case "rl": return policy;
+            case "self": return frozen;
+            default:
+                Strategy s = Strategies.parse(spec, opponentRandom);
+                if (s == null) throw new IllegalArgumentException("Unknown player '" + spec
+                        + "' (use rl, self, random, aggressive, defensive or adaptive:<margin>)");
+                return s;
+        }
+    }
+
+    private void printWindow(int done, int total, List<String[]> pairs, int[][] window) {
+        StringBuilder sb = new StringBuilder(String.format("  %6d/%d", done, total));
+        for (int i = 0; i < pairs.size(); i++) {
+            int decided = window[i][0] + window[i][1];
+            sb.append(String.format("   %s/%s: %s", pairs.get(i)[0], pairs.get(i)[1],
+                    decided == 0 ? "n/a" : String.format("%.1f%%", 100.0 * window[i][0] / decided)));
+        }
+        System.out.println(sb);
+    }
+
+    /* ---------- Evaluation ---------- */
+
+    private void evaluate() {
+        int matches = Integer.parseInt(props.getProperty("eval.matches", "1000").trim());
+        if (matches <= 0) return;
+        long evalSeed = Long.parseLong(props.getProperty("eval.seed", Long.toString(seed + 999)).trim());
+        String[] opponents = props.getProperty("eval.opponents",
+                "random,aggressive,defensive,adaptive:1,adaptive:2").split(",");
+        String[] pools = props.getProperty("eval.pools", "current,random").split(",");
+
+        boolean wasLearning = policy.isLearning();
+        policy.setLearning(false);
+        policy.setExplore(false);
+        try {
+            for (String poolName : pools) {
+                TrainingPlan.Mode mode = TrainingPlan.Mode.valueOf(poolName.trim().toUpperCase());
+                for (String opponentName : opponents) {
+                    String opponent = opponentName.trim();
+                    TrainingPlan plan;
+                    try {
+                        plan = TrainingPlan.create(base, mode, evalSeed);
+                    } catch (IOException | IllegalStateException e) {
+                        System.out.println("  (pool mode " + mode + " skipped: " + e.getMessage() + ")");
+                        break;
+                    }
+                    Strategy rival = Strategies.parse(opponent, new Random(evalSeed));
+                    if (rival == null) {
+                        throw new IllegalArgumentException("Unknown evaluation opponent: " + opponent);
+                    }
+                    int[] result = new int[3];   // wins, losses, draws
+                    for (int m = 1; m <= matches; m++) {
+                        boolean swapped = m % 2 == 0;
+                        GameConfig config = plan.next(m).getConfig();
+                        MatchSimulator.Result r = MatchSimulator.play(config,
+                                swapped ? rival : policy, swapped ? policy : rival, plan::shuffle);
+                        int rlWinner = swapped && r.winner != 0 ? 3 - r.winner : r.winner;
+                        result[rlWinner == 1 ? 0 : rlWinner == 2 ? 1 : 2]++;
+                    }
+                    System.out.printf("  rl vs %-11s pool=%-8s  win %5.1f%%  loss %5.1f%%  draw %4.1f%%%n",
+                            opponent, mode.name().toLowerCase(), 100.0 * result[0] / matches,
+                            100.0 * result[1] / matches, 100.0 * result[2] / matches);
+                }
+            }
+        } finally {
+            policy.setLearning(wasLearning);
+        }
+    }
+}

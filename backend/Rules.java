@@ -3,9 +3,7 @@
  
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.EnumSet;
 import java.util.List;
-import java.util.Set;
  
 public final class Rules {
  
@@ -35,58 +33,83 @@ public final class Rules {
         return Result.TIE;
     }
  
+    private static final int COLORS = Card.Color.values().length;
+    private static final int COMBOS = Card.Element.values().length * COLORS;
+    // Memoized cardsToWin per set of (element, color) combinations present in a pile; -1 = not computed yet.
+    private static final byte[] DISTANCE = newDistanceCache();
+
+    private static byte[] newDistanceCache() {
+        byte[] cache = new byte[1 << COMBOS];
+        Arrays.fill(cache, (byte) -1);
+        return cache;
+    }
+
+    /* Bit of an (element, color) combination. Values never matter for the win condition. */
+    public static int cardBit(Card c) {
+        return 1 << (c.element.ordinal() * COLORS + c.color.ordinal());
+    }
+
+    /* Set of (element, color) combinations present in a pile. */
+    public static int pileMask(List<Card> pile) {
+        int mask = 0;
+        for (Card c : pile) mask |= cardBit(c);
+        return mask;
+    }
+
     // Win condition: three different colors of the same element, or one card of each
     // element with three different colors. The pile may contain more than three cards.
     public static boolean isWin(List<Card> pile) {
-        // Three different colors of the same element
+        return isWinMask(pileMask(pile));
+    }
+
+    public static boolean isWinMask(int mask) {
+        int[] byElement = new int[Card.Element.values().length];
         for (Card.Element e : Card.Element.values()) {
-            Set<Card.Color> colors = EnumSet.noneOf(Card.Color.class);
-            for (Card c : pile) {
-                if (c.element == e) colors.add(c.color);
-            }
-            if (colors.size() >= 3) return true;
+            int colors = (mask >> (e.ordinal() * COLORS)) & ((1 << COLORS) - 1);
+            // Three different colors of the same element
+            if (Integer.bitCount(colors) >= 3) return true;
+            byElement[e.ordinal()] = colors;
         }
         // One card of each element with three different colors
-        for (Card f : pile) {
-            if (f.element != Card.Element.FIRE) continue;
-            for (Card i : pile) {
-                if (i.element != Card.Element.ICE) continue;
-                for (Card w : pile) {
-                    if (w.element != Card.Element.WATER) continue;
-                    if (f.color != i.color && f.color != w.color && i.color != w.color) return true;
+        int fire = byElement[Card.Element.FIRE.ordinal()];
+        int ice = byElement[Card.Element.ICE.ordinal()];
+        int water = byElement[Card.Element.WATER.ordinal()];
+        for (int f = 0; f < COLORS; f++) {
+            if ((fire & (1 << f)) == 0) continue;
+            for (int i = 0; i < COLORS; i++) {
+                if (i == f || (ice & (1 << i)) == 0) continue;
+                for (int w = 0; w < COLORS; w++) {
+                    if (w != f && w != i && (water & (1 << w)) != 0) return true;
                 }
             }
         }
         return false;
     }
- 
+
     // Minimum number of extra cards a pile needs to become a winning pile (0 = already winning).
     // Only element and color matter for the win condition, so card values are ignored here.
     public static int cardsToWin(List<Card> pile) {
-        if (isWin(pile)) return 0;
- 
-        List<Card> all = new ArrayList<>();   // the 12 possible element/color combinations
-        for (Card.Element e : Card.Element.values()) {
-            for (Card.Color c : Card.Color.values()) {
-                all.add(new Card(e, 1, c));
-            }
+        return cardsToWinMask(pileMask(pile));
+    }
+
+    public static int cardsToWinMask(int mask) {
+        byte cached = DISTANCE[mask];
+        if (cached >= 0) return cached;
+        int distance = computeDistance(mask);
+        DISTANCE[mask] = (byte) distance;
+        return distance;
+    }
+
+    private static int computeDistance(int mask) {
+        if (isWinMask(mask)) return 0;
+        for (int a = 0; a < COMBOS; a++) {
+            if (isWinMask(mask | (1 << a))) return 1;
         }
- 
-        for (Card a : all) {
-            if (winsWith(pile, a)) return 1;
-        }
-        for (int i = 0; i < all.size(); i++) {
-            for (int j = i + 1; j < all.size(); j++) {
-                if (winsWith(pile, all.get(i), all.get(j))) return 2;
+        for (int a = 0; a < COMBOS; a++) {
+            for (int b = a + 1; b < COMBOS; b++) {
+                if (isWinMask(mask | (1 << a) | (1 << b))) return 2;
             }
         }
         return 3;   // three cards of one element with three different colors always win
     }
-    
-    private static boolean winsWith(List<Card> pile, Card... extra) {
-        List<Card> test = new ArrayList<>(pile);
-        test.addAll(Arrays.asList(extra));
-        return isWin(test);
-    }
 }
- 

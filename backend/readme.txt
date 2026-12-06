@@ -33,3 +33,32 @@ Random training pools use values 1-9; values 10+ are not included because the
 current rules do not yet give special cards distinct effects.
 
 execute example: java -cp ".;jade.jar" jade.Boot -gui -agents "main:MainAgent;p1:PlayerAgent;p2:AgressivePlayerAgent;p3:DefensivePlayerAgent;p4:AdaptivePlayerAgent;p5:PlayerAgent;p6:AgressivePlayerAgent;p7:DefensivePlayerAgent;p9:AdaptivePlayerAgent;"
+
+
+Headless training and the reinforcement-learning AI
+---------------------------------------------------
+compile: javac -cp jade.jar *.java   (HeadlessTrainer itself does not need jade.jar at runtime)
+
+HeadlessTrainer plays matches without JADE (about 10,000 matches per second) following a
+schedule file, then evaluates the learner against the heuristic AIs:
+    java -cp . HeadlessTrainer training-schedule.properties
+Each stage lists the pairs that play ("rl/aggressive,rl/defensive,rl/self"), how many matches,
+the pool mode (current, random, predefined, mixed) and optional ranges for the points needed
+to win (points=2-6) and for the size of random pools (poolSize=24-48). Players: rl (the
+learner), self (frozen copy of the learner), random, aggressive, defensive, adaptive:<0-4>.
+Keep every kind of opponent in every stage, otherwise the policy forgets the ones it stops
+seeing. The trained policy is saved to learning\rl-policy.properties (-Ddojo.learning.dir).
+
+ReinforcementPlayerAgent loads that file (or learning\rl-<agent name>.properties if it exists).
+It explores and keeps learning during "train" series, and plays its best card otherwise
+(-Ddojo.rl.learn=always|never changes that). Add it to the agents list, e.g.
+"p10:ReinforcementPlayerAgent".
+
+Protocol: "Hand#" messages now end with ownScore, oppScore, pointsToWin, round, maxRounds and
+cards left in the pool (see GameContext); "NewMatch" ends with "#train" during training.
+Older agents ignore the extra fields. The "train" wizard also asks for the points to win and
+the random pool size (single value or range). Training CSV files have two new columns,
+pool_size and points_to_win. Random pools are regenerated until they contain a winning
+combination, so no training matches are wasted on pools nobody can win.
+The heuristic AIs live in Strategies.java and are shared by the JADE agents and the trainer;
+DefensivePlayerAgent now assumes card values 1-9 (it used 10).

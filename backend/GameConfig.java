@@ -135,4 +135,12 @@ public final class GameConfig {
         }
         return new GameConfig(source, cards, pointsToWin, maxRounds);
     }
+
+    /* Same pool with different match limits (used by training to vary the points needed). */
+    public GameConfig withLimits(int newPointsToWin, int newMaxRounds) {
+        if (newPointsToWin < 1 || newMaxRounds < 1) {
+            throw new IllegalArgumentException("Match limits must be greater than zero");
+        }
+        return new GameConfig(source, poolCards, newPointsToWin, newMaxRounds);
+    }
 }

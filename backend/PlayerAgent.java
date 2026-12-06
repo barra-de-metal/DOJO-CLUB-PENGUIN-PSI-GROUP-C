@@ -7,9 +7,11 @@
 //
 // Protocol (what it receives):
 //   INFORM  "Id#<n>"                                   -> your id (1 or 2)
-//   INFORM  "NewMatch#<id1>#<id2>"                     -> a match starts
-//   REQUEST "Hand#<hand>#<own pile>#<opponent pile>"   -> card lists are comma-separated
-//                                                         (empty pile = empty string);
+//   INFORM  "NewMatch#<id1>#<id2>[#train]"             -> a match starts ("train" = training series)
+//   REQUEST "Hand#<hand>#<own pile>#<opponent pile>[#<ownScore>#<oppScore>#<pointsToWin>
+//            #<round>#<maxRounds>#<deckRemaining>]"    -> card lists are comma-separated
+//                                                         (empty pile = empty string); the score
+//                                                         fields are optional (see GameContext);
 //                                                         answer INFORM "Play#<index>"
 //   INFORM  "Results#<round>#<c1>,<c2>#<RES>"          -> round result
 //   INFORM  "MatchOver#<winner>"                       -> 0 = no winner
@@ -43,9 +45,17 @@ public class PlayerAgent extends Agent {
         return random.nextInt(hand.size());
     }
  
+    /* Same decision, with the match context (scores, points to win, round...). Override this one
+       when the AI needs it; by default it calls the three-argument version. */
+    protected int chooseCard(List<Card> hand, List<Card> ownPile, List<Card> opponentPile,
+                             GameContext context) {
+        return chooseCard(hand, ownPile, opponentPile);
+    }
+
     /* Optional learning hooks. onMatchOver receives the winner id: 1, 2, or 0;
        onTrainingComplete runs once after a train series ends and reports save success. */
     protected void onNewMatch() { }
+    protected void onNewMatch(boolean training) { onNewMatch(); }
     protected void onMatchOver(int winner) { }
     protected boolean onTrainingComplete() { return true; }
  
@@ -107,7 +117,8 @@ public class PlayerAgent extends Agent {
                     List<Card> ownPile = parseCards(parts[2]);
                     List<Card> opponentPile = parseCards(parts[3]);
  
-                    int index = chooseCard(hand, ownPile, opponentPile);
+                    GameContext context = GameContext.fromParts(parts, 4);
+                    int index = chooseCard(hand, ownPile, opponentPile, context);
  
                     ACLMessage reply = msg.createReply();
                     reply.setPerformative(ACLMessage.INFORM);
@@ -117,7 +128,7 @@ public class PlayerAgent extends Agent {
                 }
  
                 case "NewMatch":
-                    onNewMatch();
+                    onNewMatch(parts.length > 3 && "train".equals(parts[3]));
                     break;
  
                 case "MatchOver":
@@ -140,4 +151,4 @@ public class PlayerAgent extends Agent {
         }
     }
 }
- 
+ 

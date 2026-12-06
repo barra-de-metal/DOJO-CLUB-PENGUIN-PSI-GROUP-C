@@ -440,7 +440,25 @@ public class MainAgent extends Agent {
                 }
             }
 
-            TrainingPlan plan = TrainingPlan.create(gameConfig, mode, seed);
+            TrainingPlan.Options options = TrainingPlan.Options.defaults();
+            while (true) {
+                try {
+                    int[] points = TrainingPlan.parseRange(readLine(
+                            "Points to win (blank = from config, N or MIN-MAX, e.g. 3-6): "));
+                    if (points != null) options = options.withPoints(points[0], points[1]);
+                    if (mode == TrainingPlan.Mode.RANDOM || mode == TrainingPlan.Mode.MIXED) {
+                        int[] size = TrainingPlan.parseRange(readLine(
+                                "Random pool size (blank = from config, N or MIN-MAX, e.g. 24-48): "));
+                        if (size != null) options = options.withPoolSize(size[0], size[1]);
+                    }
+                    break;
+                } catch (IllegalArgumentException e) {
+                    terminal.print(e.getMessage());
+                    options = TrainingPlan.Options.defaults();
+                }
+            }
+
+            TrainingPlan plan = TrainingPlan.create(gameConfig, mode, seed, options);
             Path outputDirectory = gameConfig.getSource().getParent().resolve("training-results");
             TrainingLog log = TrainingLog.create(outputDirectory);
             running = true;
@@ -465,7 +483,8 @@ public class MainAgent extends Agent {
         void inform(String content) { }
         boolean finishTraining() { return true; }
         void requestPlay(List<Card> hand, List<Card> ownPile, List<Card> opponentPile,
-                         String guiSession, int matchNumber, int roundNumber) { }
+                         String guiSession, int matchNumber, int roundNumber,
+                         GameContext context) { }
         abstract int receivePlay(List<Card> hand);
     }
 
@@ -503,11 +522,14 @@ public class MainAgent extends Agent {
             return true;
         }
 
-        // "Hand#<hand>#<own pile>#<opponent pile>", each one a comma-separated card list
+        // "Hand#<hand>#<own pile>#<opponent pile>#<context>", card lists comma-separated;
+        // the context fields are described in GameContext.
         @Override void requestPlay(List<Card> hand, List<Card> ownPile, List<Card> opponentPile,
-                                   String guiSession, int matchNumber, int roundNumber) {
+                                   String guiSession, int matchNumber, int roundNumber,
+                                   GameContext context) {
             sendTo(info.aid, ACLMessage.REQUEST,
-                    "Hand#" + join(hand) + "#" + join(ownPile) + "#" + join(opponentPile));
+                    "Hand#" + join(hand) + "#" + join(ownPile) + "#" + join(opponentPile)
+                            + "#" + context.toMessage());
         }
 
         // Wait for "Play#<index>". If it does not arrive or is invalid, play card 0.
@@ -592,7 +614,8 @@ public class MainAgent extends Agent {
 
             @Override
             void requestPlay(List<Card> hand, List<Card> ownPile, List<Card> opponentPile,
-                             String guiSession, int matchNumber, int roundNumber) {
+                             String guiSession, int matchNumber, int roundNumber,
+                             GameContext context) {
                 currentMatch = matchNumber;
                 currentRound = roundNumber;
                 currentHand = new ArrayList<>(hand);
@@ -745,7 +768,8 @@ public class MainAgent extends Agent {
                                 outcome.rounds,
                                 swapped ? outcome.player2Points : outcome.player1Points,
                                 swapped ? outcome.player1Points : outcome.player2Points,
-                                trainingSeed);
+                                trainingSeed, matchConfig.getPoolCards().size(),
+                                matchConfig.getPointsToWin());
                     }
                 } finally {
                     p1 = seriesPlayer1;
@@ -796,7 +820,7 @@ public class MainAgent extends Agent {
 
             p1.onMatchStart(1);
             p2.onMatchStart(2);
-            broadcast("NewMatch#1#2");
+            broadcast(trainingPlan != null ? "NewMatch#1#2#train" : "NewMatch#1#2");
 
             // Finite pool: all cards are dealt once and removed from the pool when drawn.
             List<Card> pool = Rules.buildDeck(matchConfig);
@@ -837,7 +861,9 @@ public class MainAgent extends Agent {
                 int i2 = -1;
 
                 if (!hand1.isEmpty()) {
-                    p1.requestPlay(hand1, pile1, pile2, guiSession, matchNumber, round);
+                    p1.requestPlay(hand1, pile1, pile2, guiSession, matchNumber, round,
+                            new GameContext(scores[1], scores[2], matchConfig.getPointsToWin(),
+                                    round, matchConfig.getMaxRounds(), pool.size()));
                     i1 = p1.receivePlay(hand1);
                 }
 
@@ -845,7 +871,9 @@ public class MainAgent extends Agent {
                 say(pileLine(p1, pile1));
 
                 if (!hand2.isEmpty()) {
-                    p2.requestPlay(hand2, pile2, pile1, guiSession, matchNumber, round);
+                    p2.requestPlay(hand2, pile2, pile1, guiSession, matchNumber, round,
+                            new GameContext(scores[2], scores[1], matchConfig.getPointsToWin(),
+                                    round, matchConfig.getMaxRounds(), pool.size()));
                     i2 = p2.receivePlay(hand2);
                 }
 
@@ -996,4 +1024,4 @@ public class MainAgent extends Agent {
         if (pool.isEmpty()) return null;
         return pool.remove(pool.size() - 1);
     }
-}
+}
