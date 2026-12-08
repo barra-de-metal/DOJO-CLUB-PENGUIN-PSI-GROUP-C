@@ -18,16 +18,15 @@ import java.util.Random;
 public class GameEngine {
 
     public static final int HAND_SIZE = 5;
-    public static final int MAX_ROUNDS = 200;   // same safety limit as MainAgent (parameters.R)
+    public static final int MAX_ROUNDS = 200;   // Legacy local default; remote limits come from MainAgent.
 
     public static final int NO_WINNER = 0;
     public static final int COMPUTER = 1;
     public static final int PLAYER = 2;
 
     /**
-     * Strategy identifiers corresponding to backend PlayerAgent strategy names.
-     * These are used to interpret discovered-agent metadata, not offered as
-     * standalone frontend opponents.
+     * Legacy local heuristic strategies. The Swing interface does not map
+     * discovered backend agents to these strategies or use them to play remotely.
      */
     public enum Strategy {
         RANDOM("random", "Random - chooses a card uniformly at random"),

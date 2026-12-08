@@ -20,17 +20,13 @@ public class Card {
     public enum Color { RED, ORANGE, YELLOW, VIOLET }
 
     public final Element element;
-    public final int value;      // 1-9 normal, 10+ special
+    public final int value;      // Positive value; 10+ cards have no special effects currently.
     public final Color color;
 
     public Card(Element element, int value, Color color) {
         this.element = element;
         this.value = value;
         this.color = color;
-    }
-
-    public boolean isSpecial() {
-        return value >= 10;
     }
 
     // Same format as the ACL messages: FIRE-7-RED
