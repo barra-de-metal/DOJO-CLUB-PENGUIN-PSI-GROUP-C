@@ -18,12 +18,15 @@ public final class HeadlessTrainer {
     private final GameConfig base;
     private final long seed;
     private final RLPolicy policy;
+    private final ActorCriticPolicy actorCritic;
     private final TreePolicy tree;
     private final Path treeOut;
     private final Path policyOut;
+    private final Path actorCriticOut;
     private final int selfRefresh;
     private final Random opponentRandom;
     private RLPolicy frozen;
+    private ActorCriticPolicy frozenActorCritic;
     private TreePolicy frozenTree;
 
     private HeadlessTrainer(Properties props) throws IOException {
@@ -48,6 +51,26 @@ public final class HeadlessTrainer {
         policy.setBatchSize(Integer.parseInt(props.getProperty("rl.batch", "32").trim()));
         policy.setEntropyBonus(Double.parseDouble(props.getProperty("rl.entropy", "0.01").trim()));
         this.frozen = policy.snapshot(seed + 1);
+
+        this.actorCriticOut = Paths.get(props.getProperty("actorcritic.out",
+                learningDir + "/actor-critic-policy.properties").trim());
+        this.actorCritic = new ActorCriticPolicy(seed + 3);
+        String actorCriticIn = props.getProperty("actorcritic.in", "").trim();
+        Path actorCriticSource = actorCriticIn.isEmpty()
+                ? actorCriticOut : Paths.get(actorCriticIn);
+        if (!actorCriticIn.isEmpty() || Files.isRegularFile(actorCriticSource)) {
+            actorCritic.load(actorCriticSource);
+            System.out.println("Loaded actor-critic policy from " + actorCriticSource);
+        } else {
+            System.out.println("No saved actor-critic policy at " + actorCriticSource
+                    + "; starting with initialized weights.");
+        }
+        actorCritic.setLearningRate(Double.parseDouble(
+                props.getProperty("actorcritic.lr", "0.001").trim()));
+        actorCritic.setBatchSize(Integer.parseInt(props.getProperty("actorcritic.batch", "16").trim()));
+        actorCritic.setEntropyBonus(Double.parseDouble(
+                props.getProperty("actorcritic.entropy", "0.005").trim()));
+        this.frozenActorCritic = actorCritic.snapshot(seed + 4);
 
         this.treeOut = Paths.get(props.getProperty("tree.out", learningDir + "/tree-policy.properties").trim());
         this.tree = new TreePolicy(seed + 7);
@@ -84,6 +107,10 @@ public final class HeadlessTrainer {
             policy.flush();
             policy.save(policyOut);
             System.out.println("Policy saved to " + policyOut + "  (" + policy.describe() + ")");
+            actorCritic.flush();
+            actorCritic.save(actorCriticOut);
+            System.out.println("Actor-critic saved to " + actorCriticOut
+                    + "  (" + actorCritic.describe() + ")");
             tree.flush();
             tree.save(treeOut);
             System.out.println("Tree saved to " + treeOut + "  (" + tree.describe() + ")");
@@ -116,9 +143,12 @@ public final class HeadlessTrainer {
         if (stageRate != null) policy.setLearningRate(Double.parseDouble(stageRate.trim()));
         policy.setLearning(true);
         policy.setExplore(true);
+        actorCritic.setLearning(true);
+        actorCritic.setExplore(true);
         tree.setLearning(true);
         tree.setExplore(true);
         frozen = policy.snapshot(seed + 1000L * stage);
+        frozenActorCritic = actorCritic.snapshot(seed + 1000L * stage);
         frozenTree = tree.snapshot(seed + 1000L * stage);
 
         int[][] window = new int[pairs.size()][3];   // [pair][first wins, second wins, no winner]
@@ -149,6 +179,7 @@ public final class HeadlessTrainer {
                 }
                 if (selfRefresh > 0 && m % selfRefresh == 0) {
                     frozen = policy.snapshot(seed + 1000L * stage + m);
+                    frozenActorCritic = actorCritic.snapshot(seed + 1000L * stage + m);
                     frozenTree = tree.snapshot(seed + 1000L * stage + m);
                 }
                 if (m % step == 0) {
@@ -187,22 +218,28 @@ public final class HeadlessTrainer {
             if (sides[0].equals("tree") && sides[1].equals("tree")) {
                 throw new IllegalArgumentException("Use tree/treeself for self-play, not tree/tree");
             }
+            if (sides[0].equals("ac") && sides[1].equals("ac")) {
+                throw new IllegalArgumentException("Use ac/acself for self-play, not ac/ac");
+            }
             pairs.add(sides);
         }
         return pairs;
     }
 
-    /* "rl" / "tree" = the learners, "self" / "treeself" = frozen copies, otherwise a heuristic. */
+    /* Learner names select trainable policies; *self selects frozen exploratory copies. */
     private Strategy strategy(String spec) {
         switch (spec) {
             case "rl": return policy;
             case "self": return frozen;
+            case "ac": return actorCritic;
+            case "acself": return frozenActorCritic;
             case "tree": return tree;
             case "treeself": return frozenTree;
             default:
                 Strategy s = Strategies.parse(spec, opponentRandom);
                 if (s == null) throw new IllegalArgumentException("Unknown player '" + spec
-                        + "' (use rl, self, tree, treeself, random, aggressive, defensive or adaptive:<margin>)");
+                        + "' (use rl/self, ac/acself, tree/treeself, random, aggressive, defensive "
+                        + "or adaptive:<margin>)");
                 return s;
         }
     }
@@ -227,11 +264,14 @@ public final class HeadlessTrainer {
                 "random,aggressive,defensive,adaptive:1,adaptive:2").split(",");
         String[] pools = props.getProperty("eval.pools", "current,random").split(",");
 
-        String[] learners = props.getProperty("eval.learners", "rl,tree").split(",");
+        String[] learners = props.getProperty("eval.learners", "rl,ac,tree").split(",");
         boolean wasLearning = policy.isLearning();
+        boolean actorCriticWasLearning = actorCritic.isLearning();
         boolean treeWasLearning = tree.isLearning();
         policy.setLearning(false);
+        actorCritic.setLearning(false);
         policy.setExplore(false);
+        actorCritic.setExplore(false);
         tree.setLearning(false);
         tree.setExplore(false);
         try {
@@ -267,9 +307,83 @@ public final class HeadlessTrainer {
                 }
             }
           }
+          evaluateLearnerMatchups(learners, pools, matches, evalSeed);
         } finally {
             policy.setLearning(wasLearning);
+            actorCritic.setLearning(actorCriticWasLearning);
             tree.setLearning(treeWasLearning);
+        }
+    }
+
+    private void evaluateLearnerMatchups(String[] learners, String[] pools, int matches, long evalSeed) {
+        List<String> trainable = new ArrayList<>();
+        for (String learner : learners) {
+            String name = learner.trim();
+            if (isTrainableLearner(name) && !trainable.contains(name)) {
+                trainable.add(name);
+            }
+        }
+
+        for (int i = 0; i < trainable.size(); i++) {
+            for (int j = i + 1; j < trainable.size(); j++) {
+                String firstName = trainable.get(i);
+                String secondName = trainable.get(j);
+                for (String poolName : pools) {
+                    TrainingPlan.Mode mode = TrainingPlan.Mode.valueOf(poolName.trim().toUpperCase());
+                    TrainingPlan plan;
+                    try {
+                        plan = TrainingPlan.create(base, mode, evalSeed);
+                    } catch (IOException | IllegalStateException e) {
+                        System.out.println("  (pool mode " + mode + " skipped: " + e.getMessage() + ")");
+                        continue;
+                    }
+
+                    Strategy first = evaluationSnapshot(firstName, evalSeed + i * 31L + j);
+                    Strategy second = evaluationSnapshot(secondName, evalSeed + j * 31L + i);
+                    int[] result = new int[3];
+                    for (int m = 1; m <= matches; m++) {
+                        boolean swapped = m % 2 == 0;
+                        GameConfig config = plan.next(m).getConfig();
+                        MatchSimulator.Result r = MatchSimulator.play(config,
+                                swapped ? second : first, swapped ? first : second, plan::shuffle);
+                        int firstWinner = swapped && r.winner != 0 ? 3 - r.winner : r.winner;
+                        result[firstWinner == 1 ? 0 : firstWinner == 2 ? 1 : 2]++;
+                    }
+                    System.out.printf("  %-4s vs %-4s pool=%-8s  win %5.1f%%  loss %5.1f%%  draw %4.1f%%%n",
+                            firstName, secondName, mode.name().toLowerCase(),
+                            100.0 * result[0] / matches, 100.0 * result[1] / matches,
+                            100.0 * result[2] / matches);
+                }
+            }
+        }
+    }
+
+    private static boolean isTrainableLearner(String name) {
+        return "rl".equals(name) || "ac".equals(name) || "tree".equals(name);
+    }
+
+    private Strategy evaluationSnapshot(String learner, long snapshotSeed) {
+        switch (learner) {
+            case "rl": {
+                RLPolicy copy = policy.snapshot(snapshotSeed);
+                copy.setLearning(false);
+                copy.setExplore(false);
+                return copy;
+            }
+            case "ac": {
+                ActorCriticPolicy copy = actorCritic.snapshot(snapshotSeed);
+                copy.setLearning(false);
+                copy.setExplore(false);
+                return copy;
+            }
+            case "tree": {
+                TreePolicy copy = tree.snapshot(snapshotSeed);
+                copy.setLearning(false);
+                copy.setExplore(false);
+                return copy;
+            }
+            default:
+                throw new IllegalArgumentException("Cannot create evaluation snapshot for '" + learner + "'");
         }
     }
 }

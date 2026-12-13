@@ -42,12 +42,32 @@ compile: javac -cp jade.jar *.java   (HeadlessTrainer itself does not need jade.
 HeadlessTrainer plays matches without JADE (about 10,000 matches per second) following a
 schedule file, then evaluates the learner against the heuristic AIs:
     java -cp . HeadlessTrainer training-schedule.properties
-Each stage lists the pairs that play ("rl/aggressive,rl/defensive,rl/self"), how many matches,
+Each stage lists the pairs that play ("rl/aggressive,ac/defensive,ac/acself"), how many matches,
 the pool mode (current, random, predefined, mixed) and optional ranges for the points needed
-to win (points=2-6) and for the size of random pools (poolSize=24-48). Players: rl (the
-learner), self (frozen copy of the learner), random, aggressive, defensive, adaptive:<0-4>.
-Keep every kind of opponent in every stage, otherwise the policy forgets the ones it stops
-seeing. The trained policy is saved to learning\rl-policy.properties (-Ddojo.learning.dir).
+to win (points=2-6) and for the size of random pools (poolSize=24-48). Players: rl, ac and tree
+are trainable learners; self, acself and treeself are frozen exploratory copies; random, aggressive,
+defensive and adaptive:<0-4> are heuristic opponents. Keep every kind of opponent in every stage,
+otherwise a policy forgets the ones it stops seeing. The trained policies are saved to
+learning\rl-policy.properties, learning\actor-critic-policy.properties and
+learning\tree-policy.properties (-Ddojo.learning.dir).
+Pairs such as rl/ac, rl/tree and ac/tree train both learners in the same match; player sides
+alternate, and the stage match total is distributed approximately evenly across its pairs.
+After each stage, evaluation also runs one head-to-head series for every unique pair in
+eval.learners (rl/ac, rl/tree and ac/tree by default), using frozen copies so these games do not
+change the trained policies. eval.matches applies to each pair and pool.
+
+The ActorCriticPolicy is a dependency-free Java MLP: a 36-48-1 actor scores each card, and an
+18-48-1 critic estimates the state value. Both receive a compact exponential-moving-average
+memory of previous states. It learns on-policy with a softmax actor, a value baseline, discounted
+match returns, Adam updates, and periodic batch flushes. HeadlessTrainer resumes automatically
+from actorcritic.out (default: learning\actor-critic-policy.properties) when that file exists, then
+atomically saves the updated model after each stage. Set actorcritic.in to load a different starting
+checkpoint; actorcritic.out, actorcritic.lr, actorcritic.batch and actorcritic.entropy are also
+configurable in the schedule.
+Headless training supports "ac" for the learner and "acself" for frozen self-play. To run it in
+JADE, add "p10:ActorCriticPlayerAgent"; it loads the shared policy (or
+learning\actor-critic-<agent name>.properties), learns during "train", and saves when training
+finishes. Use -Ddojo.actorcritic.learn=always|never to override that behavior.
 
 ReinforcementPlayerAgent loads that file (or learning\rl-<agent name>.properties if it exists).
 It explores and keeps learning during "train" series, and plays its best card otherwise
