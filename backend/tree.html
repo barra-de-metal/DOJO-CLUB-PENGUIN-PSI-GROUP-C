@@ -1,0 +1,973 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>&Aacute;rbol de decisi&oacute;n</title><meta name="viewport" content="width=device-width, initial-scale=1"><style>:root{--bg:#fff;--fg:#1d1d1f;--line:#c8c8cc;--yes:#1a7f37;--no:#b3261e;--bar:#4a7bd0}@media(prefers-color-scheme:dark){:root{--bg:#1b1b1e;--fg:#e8e8ea;--line:#4a4a50;--yes:#5fd07a;--no:#ff8a80;--bar:#6f9be8}}body{background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif;margin:20px;max-width:1100px}details,.leaf{margin:2px 0}.kids{margin-left:22px;border-left:2px solid var(--line);padding-left:10px}summary{cursor:pointer;padding:1px 4px;border-radius:4px}summary:hover{background:rgba(128,128,128,.2)}.leaf{display:inline-block;color:#1d1d1f;padding:1px 8px;border-radius:5px;display:block;width:fit-content}.yes{color:var(--yes);font-weight:600}.no{color:var(--no);font-weight:600}small{opacity:.65}button{margin-right:8px;padding:4px 10px;cursor:pointer}.bar{display:flex;align-items:center;gap:8px;margin:2px 0}.bar span{width:130px;text-align:right}.bar i{display:block;height:12px;background:var(--bar);border-radius:3px}</style></head><body><h2>&Aacute;rbol de decisi&oacute;n</h2><p>Fichero: learning\tree-policy.properties &middot; 477 nodos &middot; 63332 partidas de entrenamiento.<br>Cada carta de la mano baja por el &aacute;rbol; la hoja da el retorno esperado (verde = buena jugada, rojo = mala) y se juega la carta con la hoja m&aacute;s alta. Entre par&eacute;ntesis, las muestras que llegaron a cada nodo.</p><p><button onclick="document.querySelectorAll('details').forEach(d=>d.open=true)">Expandir todo</button><button onclick="document.querySelectorAll('details').forEach(d=>d.open=false);document.querySelector('details').open=true">Contraer</button></p><h3>Qu&eacute; mira m&aacute;s el &aacute;rbol</h3><div class="bar"><span>oppFrac</span><i style="width:100%"></i></div>
+<div class="bar"><span>ownFrac</span><i style="width:85%"></i></div>
+<div class="bar"><span>leakComplete</span><i style="width:37%"></i></div>
+<div class="bar"><span>beforeDistance</span><i style="width:37%"></i></div>
+<div class="bar"><span>oppDistance</span><i style="width:17%"></i></div>
+<div class="bar"><span>deckFrac</span><i style="width:14%"></i></div>
+<div class="bar"><span>leak</span><i style="width:8%"></i></div>
+<div class="bar"><span>afterDistance</span><i style="width:6%"></i></div>
+<div class="bar"><span>winProb</span><i style="width:5%"></i></div>
+<div class="bar"><span>value</span><i style="width:2%"></i></div>
+<div class="bar"><span>roundFrac</span><i style="width:2%"></i></div>
+<div class="bar"><span>ownAvail</span><i style="width:1%"></i></div>
+<div class="bar"><span>progress</span><i style="width:1%"></i></div>
+<div class="bar"><span>protection</span><i style="width:1%"></i></div>
+<div class="bar"><span>isAggressivePick</span><i style="width:0%"></i></div>
+<div class="bar"><span>valueVsHand</span><i style="width:0%"></i></div>
+<div class="bar"><span>pointsToWin</span><i style="width:0%"></i></div>
+<div class="bar"><span>distinctLeft</span><i style="width:0%"></i></div>
+<div class="bar"><span>isDefensivePick</span><i style="width:0%"></i></div>
+<h3>&Aacute;rbol</h3><details open><summary><b>oppFrac</b> &le; 0.633 <small>(150000)</small></summary>
+<div class="kids">
+<details open><summary><span class="yes">s&iacute;</span> <b>ownFrac</b> &le; 0.550 <small>(129869)</small></summary>
+<div class="kids">
+<details open><summary><span class="yes">s&iacute;</span> <b>oppFrac</b> &le; 0.292 <small>(108180)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>ownFrac</b> &le; 0.292 <small>(75184)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>leakComplete</b> &le; 0.016 <small>(60176)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>beforeDistance</b> &le; 1.500 <small>(49141)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppFrac</b> &le; 0.100 <small>(21593)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>deckFrac</b> &le; 0.194 <small>(13303)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(190,235,190)"><span class="yes">s&iacute;</span> <b>+0.41</b> <small>(9444 muestras)</small></div>
+<div class="leaf" style="background:rgb(209,235,209)"><span class="no">no</span> <b>+0.23</b> <small>(3859 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>ownFrac</b> &le; 0.100 <small>(8290)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,233,233)"><span class="yes">s&iacute;</span> <b>-0.01</b> <small>(3953 muestras)</small></div>
+<div class="leaf" style="background:rgb(202,235,202)"><span class="no">no</span> <b>+0.29</b> <small>(4337 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>deckFrac</b> &le; 0.194 <small>(27548)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppFrac</b> &le; 0.100 <small>(19892)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(214,235,214)"><span class="yes">s&iacute;</span> <b>+0.19</b> <small>(15505 muestras)</small></div>
+<div class="leaf" style="background:rgb(232,235,232)"><span class="no">no</span> <b>+0.03</b> <small>(4387 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>oppDistance</b> &le; 2.500 <small>(7656)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,228,228)"><span class="yes">s&iacute;</span> <b>-0.06</b> <small>(4200 muestras)</small></div>
+<div class="leaf" style="background:rgb(228,235,228)"><span class="no">no</span> <b>+0.06</b> <small>(3456 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>leak</b> &le; 0.288 <small>(11035)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>ownFrac</b> &le; 0.100 <small>(7862)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>beforeDistance</b> &le; 1.500 <small>(5107)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,230,230)"><span class="yes">s&iacute;</span> <b>-0.05</b> <small>(3757 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,207,207)"><span class="no">no</span> <b>-0.25</b> <small>(1350 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>oppFrac</b> &le; 0.100 <small>(2755)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(212,235,212)"><span class="yes">s&iacute;</span> <b>+0.21</b> <small>(1668 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,228,228)"><span class="no">no</span> <b>-0.06</b> <small>(1087 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>winProb</b> &le; 0.254 <small>(3173)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>ownFrac</b> &le; 0.100 <small>(766)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,169,169)"><span class="yes">s&iacute;</span> <b>-0.60</b> <small>(408 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,205,205)"><span class="no">no</span> <b>-0.27</b> <small>(358 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>pointsToWin</b> &le; 0.350 <small>(2407)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,196,196)"><span class="yes">s&iacute;</span> <b>-0.35</b> <small>(610 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,219,219)"><span class="no">no</span> <b>-0.14</b> <small>(1797 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>beforeDistance</b> &le; 1.500 <small>(15008)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>leakComplete</b> &le; 0.016 <small>(6560)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppFrac</b> &le; 0.100 <small>(4609)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>value</b> &le; 0.650 <small>(2343)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(158,235,158)"><span class="yes">s&iacute;</span> <b>+0.69</b> <small>(1141 muestras)</small></div>
+<div class="leaf" style="background:rgb(145,235,145)"><span class="no">no</span> <b>+0.81</b> <small>(1202 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>protection</b> &le; 0.022 <small>(2266)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(145,235,145)"><span class="yes">s&iacute;</span> <b>+0.82</b> <small>(94 muestras)</small></div>
+<div class="leaf" style="background:rgb(167,235,167)"><span class="no">no</span> <b>+0.61</b> <small>(2172 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>winProb</b> &le; 0.026 <small>(1951)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>value</b> &le; 0.450 <small>(100)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,210,210)"><span class="yes">s&iacute;</span> <b>-0.23</b> <small>(50 muestras)</small></div>
+<div class="leaf" style="background:rgb(198,235,198)"><span class="no">no</span> <b>+0.33</b> <small>(50 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>oppFrac</b> &le; 0.100 <small>(1851)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(179,235,179)"><span class="yes">s&iacute;</span> <b>+0.50</b> <small>(1030 muestras)</small></div>
+<div class="leaf" style="background:rgb(194,235,194)"><span class="no">no</span> <b>+0.37</b> <small>(821 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>leakComplete</b> &le; 0.016 <small>(8448)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>afterDistance</b> &le; 1.500 <small>(5777)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>value</b> &le; 0.250 <small>(2477)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(192,235,192)"><span class="yes">s&iacute;</span> <b>+0.39</b> <small>(380 muestras)</small></div>
+<div class="leaf" style="background:rgb(178,235,178)"><span class="no">no</span> <b>+0.52</b> <small>(2097 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>deckFrac</b> &le; 0.417 <small>(3300)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(193,235,193)"><span class="yes">s&iacute;</span> <b>+0.38</b> <small>(3037 muestras)</small></div>
+<div class="leaf" style="background:rgb(220,235,220)"><span class="no">no</span> <b>+0.13</b> <small>(263 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>leak</b> &le; 0.432 <small>(2671)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>afterDistance</b> &le; 1.500 <small>(2255)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(206,235,206)"><span class="yes">s&iacute;</span> <b>+0.26</b> <small>(863 muestras)</small></div>
+<div class="leaf" style="background:rgb(224,235,224)"><span class="no">no</span> <b>+0.09</b> <small>(1392 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>ownAvail</b> &le; 0.860 <small>(416)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,222,222)"><span class="yes">s&iacute;</span> <b>-0.12</b> <small>(319 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,174,174)"><span class="no">no</span> <b>-0.55</b> <small>(97 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>leakComplete</b> &le; 0.016 <small>(32996)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>ownFrac</b> &le; 0.292 <small>(27353)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppFrac</b> &le; 0.550 <small>(11036)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppDistance</b> &le; 1.500 <small>(9991)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>afterDistance</b> &le; 0.500 <small>(2847)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,209,209)"><span class="yes">s&iacute;</span> <b>-0.23</b> <small>(1153 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,185,185)"><span class="no">no</span> <b>-0.45</b> <small>(1694 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>afterDistance</b> &le; 1.500 <small>(7144)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,225,225)"><span class="yes">s&iacute;</span> <b>-0.09</b> <small>(6368 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,193,193)"><span class="no">no</span> <b>-0.38</b> <small>(776 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>oppDistance</b> &le; 2.500 <small>(1045)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>beforeDistance</b> &le; 1.500 <small>(618)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,166,166)"><span class="yes">s&iacute;</span> <b>-0.63</b> <small>(485 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,148,148)"><span class="no">no</span> <b>-0.78</b> <small>(133 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>valueVsHand</b> &le; 0.078 <small>(427)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,166,166)"><span class="yes">s&iacute;</span> <b>-0.62</b> <small>(149 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,186,186)"><span class="no">no</span> <b>-0.44</b> <small>(278 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>beforeDistance</b> &le; 1.500 <small>(16317)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppFrac</b> &le; 0.550 <small>(8973)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppDistance</b> &le; 1.500 <small>(7758)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(208,235,208)"><span class="yes">s&iacute;</span> <b>+0.25</b> <small>(3812 muestras)</small></div>
+<div class="leaf" style="background:rgb(186,235,186)"><span class="no">no</span> <b>+0.44</b> <small>(3946 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>oppDistance</b> &le; 1.500 <small>(1215)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,202,202)"><span class="yes">s&iacute;</span> <b>-0.30</b> <small>(521 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,227,227)"><span class="no">no</span> <b>-0.07</b> <small>(694 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>oppFrac</b> &le; 0.550 <small>(7344)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppDistance</b> &le; 2.500 <small>(6707)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,225,225)"><span class="yes">s&iacute;</span> <b>-0.08</b> <small>(4895 muestras)</small></div>
+<div class="leaf" style="background:rgb(216,235,216)"><span class="no">no</span> <b>+0.17</b> <small>(1812 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>oppDistance</b> &le; 1.500 <small>(637)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,167,167)"><span class="yes">s&iacute;</span> <b>-0.62</b> <small>(174 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,196,196)"><span class="no">no</span> <b>-0.35</b> <small>(463 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>ownFrac</b> &le; 0.292 <small>(5643)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppFrac</b> &le; 0.450 <small>(1856)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>deckFrac</b> &le; 0.139 <small>(829)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>roundFrac</b> &le; 0.117 <small>(403)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,152,152)"><span class="yes">s&iacute;</span> <b>-0.75</b> <small>(321 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,174,174)"><span class="no">no</span> <b>-0.55</b> <small>(82 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>ownAvail</b> &le; 0.016 <small>(426)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,208,208)"><span class="yes">s&iacute;</span> <b>-0.24</b> <small>(234 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,179,179)"><span class="no">no</span> <b>-0.51</b> <small>(192 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>afterDistance</b> &le; 0.500 <small>(1027)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>isAggressivePick</b> &le; 0.500 <small>(323)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,186,186)"><span class="yes">s&iacute;</span> <b>-0.44</b> <small>(42 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,158,158)"><span class="no">no</span> <b>-0.69</b> <small>(281 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>isAggressivePick</b> &le; 0.500 <small>(704)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,153,153)"><span class="yes">s&iacute;</span> <b>-0.74</b> <small>(411 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,136,136)"><span class="no">no</span> <b>-0.90</b> <small>(293 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>beforeDistance</b> &le; 1.500 <small>(3787)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>deckFrac</b> &le; 0.139 <small>(2321)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppFrac</b> &le; 0.450 <small>(1071)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,213,213)"><span class="yes">s&iacute;</span> <b>-0.20</b> <small>(474 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,175,175)"><span class="no">no</span> <b>-0.54</b> <small>(597 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>oppFrac</b> &le; 0.550 <small>(1250)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,230,230)"><span class="yes">s&iacute;</span> <b>-0.04</b> <small>(1135 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,181,181)"><span class="no">no</span> <b>-0.48</b> <small>(115 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>deckFrac</b> &le; 0.028 <small>(1466)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>distinctLeft</b> &le; 1.500 <small>(664)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,146,146)"><span class="yes">s&iacute;</span> <b>-0.81</b> <small>(232 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,172,172)"><span class="no">no</span> <b>-0.57</b> <small>(432 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>oppFrac</b> &le; 0.450 <small>(802)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,202,202)"><span class="yes">s&iacute;</span> <b>-0.30</b> <small>(364 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,177,177)"><span class="no">no</span> <b>-0.52</b> <small>(438 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+<details open><summary><span class="no">no</span> <b>ownFrac</b> &le; 0.633 <small>(21689)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppFrac</b> &le; 0.450 <small>(8075)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppFrac</b> &le; 0.225 <small>(4633)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>leakComplete</b> &le; 0.259 <small>(1784)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>beforeDistance</b> &le; 2.500 <small>(1560)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>value</b> &le; 0.650 <small>(1052)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(162,235,162)"><span class="yes">s&iacute;</span> <b>+0.66</b> <small>(450 muestras)</small></div>
+<div class="leaf" style="background:rgb(147,235,147)"><span class="no">no</span> <b>+0.80</b> <small>(602 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>valueVsHand</b> &le; 0.210 <small>(508)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(163,235,163)"><span class="yes">s&iacute;</span> <b>+0.65</b> <small>(382 muestras)</small></div>
+<div class="leaf" style="background:rgb(184,235,184)"><span class="no">no</span> <b>+0.46</b> <small>(126 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>beforeDistance</b> &le; 1.500 <small>(224)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>value</b> &le; 0.550 <small>(105)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(185,235,185)"><span class="yes">s&iacute;</span> <b>+0.45</b> <small>(42 muestras)</small></div>
+<div class="leaf" style="background:rgb(159,235,159)"><span class="no">no</span> <b>+0.69</b> <small>(63 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>leak</b> &le; 0.339 <small>(119)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(178,235,178)"><span class="yes">s&iacute;</span> <b>+0.51</b> <small>(63 muestras)</small></div>
+<div class="leaf" style="background:rgb(214,235,214)"><span class="no">no</span> <b>+0.19</b> <small>(56 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>leakComplete</b> &le; 0.016 <small>(2849)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>beforeDistance</b> &le; 1.500 <small>(2007)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>deckFrac</b> &le; 0.194 <small>(851)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(164,235,164)"><span class="yes">s&iacute;</span> <b>+0.64</b> <small>(783 muestras)</small></div>
+<div class="leaf" style="background:rgb(193,235,193)"><span class="no">no</span> <b>+0.38</b> <small>(68 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>roundFrac</b> &le; 0.163 <small>(1156)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(178,235,178)"><span class="yes">s&iacute;</span> <b>+0.51</b> <small>(838 muestras)</small></div>
+<div class="leaf" style="background:rgb(199,235,199)"><span class="no">no</span> <b>+0.32</b> <small>(318 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>beforeDistance</b> &le; 1.500 <small>(842)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>leak</b> &le; 0.254 <small>(476)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(179,235,179)"><span class="yes">s&iacute;</span> <b>+0.50</b> <small>(271 muestras)</small></div>
+<div class="leaf" style="background:rgb(196,235,196)"><span class="no">no</span> <b>+0.35</b> <small>(205 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>deckFrac</b> &le; 0.139 <small>(366)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,230,230)"><span class="yes">s&iacute;</span> <b>-0.04</b> <small>(183 muestras)</small></div>
+<div class="leaf" style="background:rgb(216,235,216)"><span class="no">no</span> <b>+0.17</b> <small>(183 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>leakComplete</b> &le; 0.146 <small>(3442)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>beforeDistance</b> &le; 1.500 <small>(2938)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppDistance</b> &le; 1.500 <small>(1706)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>protection</b> &le; 0.456 <small>(857)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(185,235,185)"><span class="yes">s&iacute;</span> <b>+0.45</b> <small>(104 muestras)</small></div>
+<div class="leaf" style="background:rgb(213,235,213)"><span class="no">no</span> <b>+0.19</b> <small>(753 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>progress</b> &le; 0.167 <small>(849)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(191,235,191)"><span class="yes">s&iacute;</span> <b>+0.40</b> <small>(531 muestras)</small></div>
+<div class="leaf" style="background:rgb(176,235,176)"><span class="no">no</span> <b>+0.53</b> <small>(318 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>oppDistance</b> &le; 2.500 <small>(1232)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>winProb</b> &le; 0.930 <small>(934)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,219,219)"><span class="yes">s&iacute;</span> <b>-0.15</b> <small>(840 muestras)</small></div>
+<div class="leaf" style="background:rgb(205,235,205)"><span class="no">no</span> <b>+0.27</b> <small>(94 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>ownAvail</b> &le; 0.288 <small>(298)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(197,235,197)"><span class="yes">s&iacute;</span> <b>+0.34</b> <small>(86 muestras)</small></div>
+<div class="leaf" style="background:rgb(230,235,230)"><span class="no">no</span> <b>+0.04</b> <small>(212 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>afterDistance</b> &le; 1.500 <small>(504)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>value</b> &le; 0.750 <small>(398)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>leak</b> &le; 0.203 <small>(266)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,218,218)"><span class="yes">s&iacute;</span> <b>-0.15</b> <small>(69 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,182,182)"><span class="no">no</span> <b>-0.48</b> <small>(197 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>ownAvail</b> &le; 0.093 <small>(132)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(214,235,214)"><span class="yes">s&iacute;</span> <b>+0.19</b> <small>(58 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,213,213)"><span class="no">no</span> <b>-0.20</b> <small>(74 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>winProb</b> &le; 0.539 <small>(106)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,144,144)"><span class="yes">s&iacute;</span> <b>-0.82</b> <small>(62 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,178,178)"><span class="no">no</span> <b>-0.52</b> <small>(44 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>beforeDistance</b> &le; 1.500 <small>(13614)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>leakComplete</b> &le; 0.039 <small>(6242)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>winProb</b> &le; 0.026 <small>(4333)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppFrac</b> &le; 0.450 <small>(212)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>roundFrac</b> &le; 0.148 <small>(114)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(159,235,159)"><span class="yes">s&iacute;</span> <b>+0.68</b> <small>(74 muestras)</small></div>
+<div class="leaf" style="background:rgb(139,235,139)"><span class="no">no</span> <b>+0.86</b> <small>(40 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>ownFrac</b> &le; 0.775 <small>(98)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(187,235,187)"><span class="yes">s&iacute;</span> <b>+0.43</b> <small>(55 muestras)</small></div>
+<div class="leaf" style="background:rgb(165,235,165)"><span class="no">no</span> <b>+0.64</b> <small>(43 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>ownFrac</b> &le; 0.775 <small>(4121)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>ownAvail</b> &le; 0.192 <small>(2472)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(142,235,142)"><span class="yes">s&iacute;</span> <b>+0.84</b> <small>(1263 muestras)</small></div>
+<div class="leaf" style="background:rgb(152,235,152)"><span class="no">no</span> <b>+0.75</b> <small>(1209 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>progress</b> &le; 0.167 <small>(1649)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(141,235,141)"><span class="yes">s&iacute;</span> <b>+0.85</b> <small>(970 muestras)</small></div>
+<div class="leaf" style="background:rgb(136,235,136)"><span class="no">no</span> <b>+0.89</b> <small>(679 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>leak</b> &le; 0.224 <small>(1909)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>ownFrac</b> &le; 0.775 <small>(1051)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppFrac</b> &le; 0.292 <small>(679)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(152,235,152)"><span class="yes">s&iacute;</span> <b>+0.75</b> <small>(199 muestras)</small></div>
+<div class="leaf" style="background:rgb(167,235,167)"><span class="no">no</span> <b>+0.61</b> <small>(480 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>winProb</b> &le; 0.602 <small>(372)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(154,235,154)"><span class="yes">s&iacute;</span> <b>+0.73</b> <small>(220 muestras)</small></div>
+<div class="leaf" style="background:rgb(142,235,142)"><span class="no">no</span> <b>+0.84</b> <small>(152 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>oppFrac</b> &le; 0.292 <small>(858)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>isDefensivePick</b> &le; 0.500 <small>(239)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(152,235,152)"><span class="yes">s&iacute;</span> <b>+0.75</b> <small>(127 muestras)</small></div>
+<div class="leaf" style="background:rgb(169,235,169)"><span class="no">no</span> <b>+0.59</b> <small>(112 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>ownFrac</b> &le; 0.708 <small>(619)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(194,235,194)"><span class="yes">s&iacute;</span> <b>+0.36</b> <small>(216 muestras)</small></div>
+<div class="leaf" style="background:rgb(171,235,171)"><span class="no">no</span> <b>+0.57</b> <small>(403 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>leakComplete</b> &le; 0.016 <small>(7372)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>beforeDistance</b> &le; 2.500 <small>(5198)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>ownFrac</b> &le; 0.775 <small>(2720)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppFrac</b> &le; 0.292 <small>(1748)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(154,235,154)"><span class="yes">s&iacute;</span> <b>+0.73</b> <small>(489 muestras)</small></div>
+<div class="leaf" style="background:rgb(170,235,170)"><span class="no">no</span> <b>+0.59</b> <small>(1259 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>oppFrac</b> &le; 0.450 <small>(972)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(146,235,146)"><span class="yes">s&iacute;</span> <b>+0.80</b> <small>(440 muestras)</small></div>
+<div class="leaf" style="background:rgb(158,235,158)"><span class="no">no</span> <b>+0.70</b> <small>(532 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>oppFrac</b> &le; 0.292 <small>(2478)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>value</b> &le; 0.250 <small>(662)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(176,235,176)"><span class="yes">s&iacute;</span> <b>+0.53</b> <small>(92 muestras)</small></div>
+<div class="leaf" style="background:rgb(157,235,157)"><span class="no">no</span> <b>+0.70</b> <small>(570 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>ownFrac</b> &le; 0.775 <small>(1816)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(188,235,188)"><span class="yes">s&iacute;</span> <b>+0.43</b> <small>(1087 muestras)</small></div>
+<div class="leaf" style="background:rgb(169,235,169)"><span class="no">no</span> <b>+0.60</b> <small>(729 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>oppFrac</b> &le; 0.292 <small>(2174)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>leak</b> &le; 0.404 <small>(697)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>roundFrac</b> &le; 0.082 <small>(599)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(179,235,179)"><span class="yes">s&iacute;</span> <b>+0.50</b> <small>(105 muestras)</small></div>
+<div class="leaf" style="background:rgb(166,235,166)"><span class="no">no</span> <b>+0.62</b> <small>(494 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>winProb</b> &le; 0.336 <small>(98)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(204,235,204)"><span class="yes">s&iacute;</span> <b>+0.28</b> <small>(50 muestras)</small></div>
+<div class="leaf" style="background:rgb(179,235,179)"><span class="no">no</span> <b>+0.50</b> <small>(48 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>ownFrac</b> &le; 0.775 <small>(1477)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>leak</b> &le; 0.288 <small>(892)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(209,235,209)"><span class="yes">s&iacute;</span> <b>+0.23</b> <small>(620 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,224,224)"><span class="no">no</span> <b>-0.10</b> <small>(272 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>leak</b> &le; 0.432 <small>(585)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(181,235,181)"><span class="yes">s&iacute;</span> <b>+0.48</b> <small>(519 muestras)</small></div>
+<div class="leaf" style="background:rgb(226,235,226)"><span class="no">no</span> <b>+0.08</b> <small>(66 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+<details open><summary><span class="no">no</span> <b>ownFrac</b> &le; 0.633 <small>(20131)</small></summary>
+<div class="kids">
+<details open><summary><span class="yes">s&iacute;</span> <b>oppDistance</b> &le; 1.500 <small>(10590)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>leak</b> &le; 0.108 <small>(4834)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>beforeDistance</b> &le; 1.500 <small>(3276)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppFrac</b> &le; 0.708 <small>(2253)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>roundFrac</b> &le; 0.082 <small>(680)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,226,226)"><span class="yes">s&iacute;</span> <b>-0.08</b> <small>(46 muestras)</small></div>
+<details><summary><span class="no">no</span> <b>roundFrac</b> &le; 0.148 <small>(634)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,185,185)"><span class="yes">s&iacute;</span> <b>-0.45</b> <small>(583 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,152,152)"><span class="no">no</span> <b>-0.75</b> <small>(51 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>ownFrac</b> &le; 0.450 <small>(1573)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>roundFrac</b> &le; 0.138 <small>(578)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,162,162)"><span class="yes">s&iacute;</span> <b>-0.66</b> <small>(138 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,147,147)"><span class="no">no</span> <b>-0.80</b> <small>(440 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>progress</b> &le; 0.167 <small>(995)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,168,168)"><span class="yes">s&iacute;</span> <b>-0.60</b> <small>(588 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,187,187)"><span class="no">no</span> <b>-0.43</b> <small>(407 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>roundFrac</b> &le; 0.090 <small>(1023)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,194,194)"><span class="yes">s&iacute;</span> <b>-0.36</b> <small>(48 muestras)</small></div>
+<details><summary><span class="no">no</span> <b>oppFrac</b> &le; 0.775 <small>(975)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>deckFrac</b> &le; 0.194 <small>(482)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,157,157)"><span class="yes">s&iacute;</span> <b>-0.70</b> <small>(370 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,141,141)"><span class="no">no</span> <b>-0.85</b> <small>(112 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>valueVsHand</b> &le; 0.322 <small>(493)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,139,139)"><span class="yes">s&iacute;</span> <b>-0.87</b> <small>(439 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,158,158)"><span class="no">no</span> <b>-0.69</b> <small>(54 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>leak</b> &le; 0.224 <small>(1558)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppFrac</b> &le; 0.708 <small>(720)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>afterDistance</b> &le; 0.500 <small>(225)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>distinctLeft</b> &le; 2.500 <small>(80)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,162,162)"><span class="yes">s&iacute;</span> <b>-0.66</b> <small>(40 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,185,185)"><span class="no">no</span> <b>-0.45</b> <small>(40 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>value</b> &le; 0.650 <small>(145)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,137,137)"><span class="yes">s&iacute;</span> <b>-0.88</b> <small>(63 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,160,160)"><span class="no">no</span> <b>-0.68</b> <small>(82 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>beforeDistance</b> &le; 1.500 <small>(495)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>protection</b> &le; 0.942 <small>(341)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,150,150)"><span class="yes">s&iacute;</span> <b>-0.77</b> <small>(202 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,138,138)"><span class="no">no</span> <b>-0.88</b> <small>(139 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>valueVsHand</b> &le; 0.010 <small>(154)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,140,140)"><span class="yes">s&iacute;</span> <b>-0.86</b> <small>(44 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,132,132)"><span class="no">no</span> <b>-0.93</b> <small>(110 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>afterDistance</b> &le; 0.500 <small>(838)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>leak</b> &le; 0.404 <small>(318)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppFrac</b> &le; 0.775 <small>(222)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,153,153)"><span class="yes">s&iacute;</span> <b>-0.74</b> <small>(135 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,136,136)"><span class="no">no</span> <b>-0.90</b> <small>(87 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>value</b> &le; 0.550 <small>(96)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,127,127)"><span class="yes">s&iacute;</span> <b>-0.98</b> <small>(45 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,131,131)"><span class="no">no</span> <b>-0.95</b> <small>(51 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>oppFrac</b> &le; 0.708 <small>(520)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>leakComplete</b> &le; 0.383 <small>(130)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,140,140)"><span class="yes">s&iacute;</span> <b>-0.86</b> <small>(79 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,127,127)"><span class="no">no</span> <b>-0.97</b> <small>(51 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>deckFrac</b> &le; 0.139 <small>(390)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,127,127)"><span class="yes">s&iacute;</span> <b>-0.98</b> <small>(266 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,131,131)"><span class="no">no</span> <b>-0.94</b> <small>(124 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>ownFrac</b> &le; 0.292 <small>(5756)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppFrac</b> &le; 0.708 <small>(1306)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppDistance</b> &le; 2.500 <small>(404)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>winProb</b> &le; 0.670 <small>(173)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>deckFrac</b> &le; 0.139 <small>(115)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,156,156)"><span class="yes">s&iacute;</span> <b>-0.72</b> <small>(75 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,169,169)"><span class="no">no</span> <b>-0.60</b> <small>(40 muestras)</small></div>
+</div></details>
+<div class="leaf" style="background:rgb(235,175,175)"><span class="no">no</span> <b>-0.54</b> <small>(58 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>roundFrac</b> &le; 0.067 <small>(231)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,204,204)"><span class="yes">s&iacute;</span> <b>-0.28</b> <small>(61 muestras)</small></div>
+<details><summary><span class="no">no</span> <b>winProb</b> &le; 0.627 <small>(170)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,175,175)"><span class="yes">s&iacute;</span> <b>-0.54</b> <small>(93 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,193,193)"><span class="no">no</span> <b>-0.38</b> <small>(77 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>roundFrac</b> &le; 0.127 <small>(902)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>deckFrac</b> &le; 0.528 <small>(382)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>ownAvail</b> &le; 0.288 <small>(313)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,178,178)"><span class="yes">s&iacute;</span> <b>-0.51</b> <small>(129 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,167,167)"><span class="no">no</span> <b>-0.61</b> <small>(184 muestras)</small></div>
+</div></details>
+<div class="leaf" style="background:rgb(235,147,147)"><span class="no">no</span> <b>-0.80</b> <small>(69 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>afterDistance</b> &le; 0.500 <small>(520)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>valueVsHand</b> &le; 0.245 <small>(213)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,159,159)"><span class="yes">s&iacute;</span> <b>-0.68</b> <small>(160 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,181,181)"><span class="no">no</span> <b>-0.49</b> <small>(53 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>oppDistance</b> &le; 2.500 <small>(307)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,145,145)"><span class="yes">s&iacute;</span> <b>-0.82</b> <small>(156 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,157,157)"><span class="no">no</span> <b>-0.70</b> <small>(151 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>beforeDistance</b> &le; 1.500 <small>(4450)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppDistance</b> &le; 2.500 <small>(2831)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>leak</b> &le; 0.108 <small>(1466)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>ownFrac</b> &le; 0.450 <small>(258)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,192,192)"><span class="yes">s&iacute;</span> <b>-0.39</b> <small>(114 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,227,227)"><span class="no">no</span> <b>-0.07</b> <small>(144 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>ownAvail</b> &le; 0.654 <small>(1208)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,190,190)"><span class="yes">s&iacute;</span> <b>-0.40</b> <small>(1037 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,171,171)"><span class="no">no</span> <b>-0.58</b> <small>(171 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>value</b> &le; 0.750 <small>(1365)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>ownFrac</b> &le; 0.550 <small>(812)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,197,197)"><span class="yes">s&iacute;</span> <b>-0.35</b> <small>(603 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,218,218)"><span class="no">no</span> <b>-0.15</b> <small>(209 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>oppFrac</b> &le; 0.775 <small>(553)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(231,235,231)"><span class="yes">s&iacute;</span> <b>+0.04</b> <small>(333 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,210,210)"><span class="no">no</span> <b>-0.23</b> <small>(220 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>beforeDistance</b> &le; 2.500 <small>(1619)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>roundFrac</b> &le; 0.148 <small>(999)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>deckFrac</b> &le; 0.028 <small>(484)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,204,204)"><span class="yes">s&iacute;</span> <b>-0.28</b> <small>(295 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,171,171)"><span class="no">no</span> <b>-0.58</b> <small>(189 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>ownFrac</b> &le; 0.450 <small>(515)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,159,159)"><span class="yes">s&iacute;</span> <b>-0.68</b> <small>(124 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,175,175)"><span class="no">no</span> <b>-0.54</b> <small>(391 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>winProb</b> &le; 0.483 <small>(620)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>value</b> &le; 0.750 <small>(184)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,143,143)"><span class="yes">s&iacute;</span> <b>-0.83</b> <small>(137 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,166,166)"><span class="no">no</span> <b>-0.63</b> <small>(47 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>roundFrac</b> &le; 0.102 <small>(436)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,185,185)"><span class="yes">s&iacute;</span> <b>-0.45</b> <small>(94 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,164,164)"><span class="no">no</span> <b>-0.64</b> <small>(342 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+<details open><summary><span class="no">no</span> <b>leakComplete</b> &le; 0.016 <small>(9541)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>beforeDistance</b> &le; 1.500 <small>(7445)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppDistance</b> &le; 1.500 <small>(4086)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>winProb</b> &le; 0.539 <small>(1604)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>isAggressivePick</b> &le; 0.500 <small>(706)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>protection</b> &le; 0.022 <small>(258)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(153,235,153)"><span class="yes">s&iacute;</span> <b>+0.74</b> <small>(41 muestras)</small></div>
+<div class="leaf" style="background:rgb(210,235,210)"><span class="no">no</span> <b>+0.23</b> <small>(217 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>value</b> &le; 0.650 <small>(448)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,219,219)"><span class="yes">s&iacute;</span> <b>-0.14</b> <small>(245 muestras)</small></div>
+<div class="leaf" style="background:rgb(211,235,211)"><span class="no">no</span> <b>+0.22</b> <small>(203 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>progress</b> &le; 0.167 <small>(898)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>value</b> &le; 0.750 <small>(446)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(229,235,229)"><span class="yes">s&iacute;</span> <b>+0.05</b> <small>(219 muestras)</small></div>
+<div class="leaf" style="background:rgb(194,235,194)"><span class="no">no</span> <b>+0.37</b> <small>(227 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>winProb</b> &le; 0.754 <small>(452)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(185,235,185)"><span class="yes">s&iacute;</span> <b>+0.45</b> <small>(258 muestras)</small></div>
+<div class="leaf" style="background:rgb(136,235,136)"><span class="no">no</span> <b>+0.90</b> <small>(194 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>winProb</b> &le; 0.930 <small>(2482)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppDistance</b> &le; 2.500 <small>(2265)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>winProb</b> &le; 0.026 <small>(1234)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(229,235,229)"><span class="yes">s&iacute;</span> <b>+0.05</b> <small>(59 muestras)</small></div>
+<div class="leaf" style="background:rgb(181,235,181)"><span class="no">no</span> <b>+0.48</b> <small>(1175 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>isAggressivePick</b> &le; 0.500 <small>(1031)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(158,235,158)"><span class="yes">s&iacute;</span> <b>+0.70</b> <small>(636 muestras)</small></div>
+<div class="leaf" style="background:rgb(171,235,171)"><span class="no">no</span> <b>+0.57</b> <small>(395 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>progress</b> &le; 0.167 <small>(217)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>ownAvail</b> &le; 0.654 <small>(81)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(186,235,186)"><span class="yes">s&iacute;</span> <b>+0.45</b> <small>(40 muestras)</small></div>
+<div class="leaf" style="background:rgb(142,235,142)"><span class="no">no</span> <b>+0.84</b> <small>(41 muestras)</small></div>
+</div></details>
+<div class="leaf" style="background:rgb(125,235,125)"><span class="no">no</span> <b>+1.00</b> <small>(136 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>oppDistance</b> &le; 1.500 <small>(3359)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>afterDistance</b> &le; 1.500 <small>(1288)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>winProb</b> &le; 0.483 <small>(653)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>isAggressivePick</b> &le; 0.500 <small>(174)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,218,218)"><span class="yes">s&iacute;</span> <b>-0.15</b> <small>(80 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,189,189)"><span class="no">no</span> <b>-0.42</b> <small>(94 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>deckFrac</b> &le; 0.028 <small>(479)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,216,216)"><span class="yes">s&iacute;</span> <b>-0.17</b> <small>(332 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,234,234)"><span class="no">no</span> <b>-0.01</b> <small>(147 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>value</b> &le; 0.450 <small>(635)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>isDefensivePick</b> &le; 0.500 <small>(208)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,185,185)"><span class="yes">s&iacute;</span> <b>-0.45</b> <small>(70 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,164,164)"><span class="no">no</span> <b>-0.64</b> <small>(138 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>winProb</b> &le; 0.729 <small>(427)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,191,191)"><span class="yes">s&iacute;</span> <b>-0.39</b> <small>(299 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,217,217)"><span class="no">no</span> <b>-0.16</b> <small>(128 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>beforeDistance</b> &le; 2.500 <small>(2071)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>oppDistance</b> &le; 2.500 <small>(1144)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>leak</b> &le; 0.575 <small>(642)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(223,235,223)"><span class="yes">s&iacute;</span> <b>+0.11</b> <small>(597 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,180,180)"><span class="no">no</span> <b>-0.50</b> <small>(45 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>valueVsHand</b> &le; 0.245 <small>(502)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(212,235,212)"><span class="yes">s&iacute;</span> <b>+0.20</b> <small>(351 muestras)</small></div>
+<div class="leaf" style="background:rgb(178,235,178)"><span class="no">no</span> <b>+0.51</b> <small>(151 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>oppDistance</b> &le; 2.500 <small>(927)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>leak</b> &le; 0.288 <small>(505)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,224,224)"><span class="yes">s&iacute;</span> <b>-0.09</b> <small>(290 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,196,196)"><span class="no">no</span> <b>-0.35</b> <small>(215 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>leak</b> &le; 0.575 <small>(422)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(221,235,221)"><span class="yes">s&iacute;</span> <b>+0.12</b> <small>(367 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,194,194)"><span class="no">no</span> <b>-0.36</b> <small>(55 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>beforeDistance</b> &le; 1.500 <small>(2096)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>leak</b> &le; 0.309 <small>(1189)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>roundFrac</b> &le; 0.218 <small>(900)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>progress</b> &le; 0.167 <small>(560)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>ownAvail</b> &le; 0.254 <small>(326)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,166,166)"><span class="yes">s&iacute;</span> <b>-0.63</b> <small>(49 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,209,209)"><span class="no">no</span> <b>-0.23</b> <small>(277 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>deckFrac</b> &le; 0.194 <small>(234)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,208,208)"><span class="yes">s&iacute;</span> <b>-0.24</b> <small>(126 muestras)</small></div>
+<div class="leaf" style="background:rgb(216,235,216)"><span class="no">no</span> <b>+0.17</b> <small>(108 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>leak</b> &le; 0.203 <small>(340)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>isAggressivePick</b> &le; 0.500 <small>(253)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(225,235,225)"><span class="yes">s&iacute;</span> <b>+0.09</b> <small>(148 muestras)</small></div>
+<div class="leaf" style="background:rgb(197,235,197)"><span class="no">no</span> <b>+0.35</b> <small>(105 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>value</b> &le; 0.650 <small>(87)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,193,193)"><span class="yes">s&iacute;</span> <b>-0.38</b> <small>(45 muestras)</small></div>
+<div class="leaf" style="background:rgb(230,235,230)"><span class="no">no</span> <b>+0.05</b> <small>(42 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>winProb</b> &le; 0.254 <small>(289)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,130,130)"><span class="yes">s&iacute;</span> <b>-0.95</b> <small>(78 muestras)</small></div>
+<details><summary><span class="no">no</span> <b>value</b> &le; 0.250 <small>(211)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,201,201)"><span class="yes">s&iacute;</span> <b>-0.31</b> <small>(46 muestras)</small></div>
+<details><summary><span class="no">no</span> <b>value</b> &le; 0.550 <small>(165)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,145,145)"><span class="yes">s&iacute;</span> <b>-0.81</b> <small>(53 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,172,172)"><span class="no">no</span> <b>-0.57</b> <small>(112 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>leak</b> &le; 0.224 <small>(907)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>ownAvail</b> &le; 0.679 <small>(463)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>distinctLeft</b> &le; 2.500 <small>(280)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>protection</b> &le; 0.868 <small>(180)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,180,180)"><span class="yes">s&iacute;</span> <b>-0.50</b> <small>(60 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,203,203)"><span class="no">no</span> <b>-0.29</b> <small>(120 muestras)</small></div>
+</div></details>
+<details><summary><span class="no">no</span> <b>ownAvail</b> &le; 0.288 <small>(100)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,156,156)"><span class="yes">s&iacute;</span> <b>-0.72</b> <small>(57 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,191,191)"><span class="no">no</span> <b>-0.40</b> <small>(43 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>valueVsHand</b> &le; 0.245 <small>(183)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>winProb</b> &le; 0.430 <small>(140)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,176,176)"><span class="yes">s&iacute;</span> <b>-0.53</b> <small>(47 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,145,145)"><span class="no">no</span> <b>-0.82</b> <small>(93 muestras)</small></div>
+</div></details>
+<div class="leaf" style="background:rgb(235,176,176)"><span class="no">no</span> <b>-0.53</b> <small>(43 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>distinctLeft</b> &le; 1.500 <small>(444)</small></summary>
+<div class="kids">
+<details><summary><span class="yes">s&iacute;</span> <b>leak</b> &le; 0.339 <small>(128)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,131,131)"><span class="yes">s&iacute;</span> <b>-0.94</b> <small>(40 muestras)</small></div>
+<details><summary><span class="no">no</span> <b>value</b> &le; 0.650 <small>(88)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,125,125)"><span class="yes">s&iacute;</span> <b>-1.00</b> <small>(44 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,125,125)"><span class="no">no</span> <b>-1.00</b> <small>(44 muestras)</small></div>
+</div></details>
+</div></details>
+<details><summary><span class="no">no</span> <b>valueVsHand</b> &le; -0.055 <small>(316)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,171,171)"><span class="yes">s&iacute;</span> <b>-0.58</b> <small>(66 muestras)</small></div>
+<details><summary><span class="no">no</span> <b>protection</b> &le; 0.626 <small>(250)</small></summary>
+<div class="kids">
+<div class="leaf" style="background:rgb(235,136,136)"><span class="yes">s&iacute;</span> <b>-0.90</b> <small>(66 muestras)</small></div>
+<div class="leaf" style="background:rgb(235,155,155)"><span class="no">no</span> <b>-0.72</b> <small>(184 muestras)</small></div>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+</div></details>
+</body></html>

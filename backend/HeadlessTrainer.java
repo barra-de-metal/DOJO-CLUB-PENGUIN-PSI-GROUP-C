@@ -18,10 +18,13 @@ public final class HeadlessTrainer {
     private final GameConfig base;
     private final long seed;
     private final RLPolicy policy;
+    private final TreePolicy tree;
+    private final Path treeOut;
     private final Path policyOut;
     private final int selfRefresh;
     private final Random opponentRandom;
     private RLPolicy frozen;
+    private TreePolicy frozenTree;
 
     private HeadlessTrainer(Properties props) throws IOException {
         this.props = props;
@@ -45,6 +48,19 @@ public final class HeadlessTrainer {
         policy.setBatchSize(Integer.parseInt(props.getProperty("rl.batch", "32").trim()));
         policy.setEntropyBonus(Double.parseDouble(props.getProperty("rl.entropy", "0.01").trim()));
         this.frozen = policy.snapshot(seed + 1);
+
+        this.treeOut = Paths.get(props.getProperty("tree.out", learningDir + "/tree-policy.properties").trim());
+        this.tree = new TreePolicy(seed + 7);
+        String treeIn = props.getProperty("tree.in", "").trim();
+        if (!treeIn.isEmpty()) {
+            tree.load(Paths.get(treeIn));
+            System.out.println("Loaded tree from " + treeIn);
+        }
+        tree.setEpsilon(Double.parseDouble(props.getProperty("tree.epsilon", "0.10").trim()));
+        tree.setMaxDepth(Integer.parseInt(props.getProperty("tree.depth", "8").trim()));
+        tree.setMinLeaf(Integer.parseInt(props.getProperty("tree.minLeaf", "40").trim()));
+        tree.setRefitEvery(Integer.parseInt(props.getProperty("tree.refit", "1000").trim()));
+        this.frozenTree = tree.snapshot(seed + 2);
     }
 
     public static void main(String[] args) throws Exception {
@@ -66,6 +82,9 @@ public final class HeadlessTrainer {
             policy.flush();
             policy.save(policyOut);
             System.out.println("Policy saved to " + policyOut + "  (" + policy.describe() + ")");
+            tree.flush();
+            tree.save(treeOut);
+            System.out.println("Tree saved to " + treeOut + "  (" + tree.describe() + ")");
             System.out.println("\n=== Evaluation after stage " + stage + " ===");
             evaluate();
         }
@@ -95,7 +114,10 @@ public final class HeadlessTrainer {
         if (stageRate != null) policy.setLearningRate(Double.parseDouble(stageRate.trim()));
         policy.setLearning(true);
         policy.setExplore(true);
+        tree.setLearning(true);
+        tree.setExplore(true);
         frozen = policy.snapshot(seed + 1000L * stage);
+        frozenTree = tree.snapshot(seed + 1000L * stage);
 
         int[][] window = new int[pairs.size()][3];   // [pair][first wins, second wins, no winner]
         int step = Math.max(1, matches / 10);
@@ -125,6 +147,7 @@ public final class HeadlessTrainer {
                 }
                 if (selfRefresh > 0 && m % selfRefresh == 0) {
                     frozen = policy.snapshot(seed + 1000L * stage + m);
+                    frozenTree = tree.snapshot(seed + 1000L * stage + m);
                 }
                 if (m % step == 0) {
                     printWindow(m, matches, pairs, window);
@@ -159,20 +182,25 @@ public final class HeadlessTrainer {
             if (sides[0].equals("rl") && sides[1].equals("rl")) {
                 throw new IllegalArgumentException("Use rl/self for self-play, not rl/rl");
             }
+            if (sides[0].equals("tree") && sides[1].equals("tree")) {
+                throw new IllegalArgumentException("Use tree/treeself for self-play, not tree/tree");
+            }
             pairs.add(sides);
         }
         return pairs;
     }
 
-    /* "rl" = the learner, "self" = frozen copy of the learner, otherwise a heuristic. */
+    /* "rl" / "tree" = the learners, "self" / "treeself" = frozen copies, otherwise a heuristic. */
     private Strategy strategy(String spec) {
         switch (spec) {
             case "rl": return policy;
             case "self": return frozen;
+            case "tree": return tree;
+            case "treeself": return frozenTree;
             default:
                 Strategy s = Strategies.parse(spec, opponentRandom);
                 if (s == null) throw new IllegalArgumentException("Unknown player '" + spec
-                        + "' (use rl, self, random, aggressive, defensive or adaptive:<margin>)");
+                        + "' (use rl, self, tree, treeself, random, aggressive, defensive or adaptive:<margin>)");
                 return s;
         }
     }
@@ -197,10 +225,16 @@ public final class HeadlessTrainer {
                 "random,aggressive,defensive,adaptive:1,adaptive:2").split(",");
         String[] pools = props.getProperty("eval.pools", "current,random").split(",");
 
+        String[] learners = props.getProperty("eval.learners", "rl,tree").split(",");
         boolean wasLearning = policy.isLearning();
+        boolean treeWasLearning = tree.isLearning();
         policy.setLearning(false);
         policy.setExplore(false);
+        tree.setLearning(false);
+        tree.setExplore(false);
         try {
+          for (String learnerName : learners) {
+            Strategy learner = strategy(learnerName.trim());
             for (String poolName : pools) {
                 TrainingPlan.Mode mode = TrainingPlan.Mode.valueOf(poolName.trim().toUpperCase());
                 for (String opponentName : opponents) {
@@ -221,17 +255,19 @@ public final class HeadlessTrainer {
                         boolean swapped = m % 2 == 0;
                         GameConfig config = plan.next(m).getConfig();
                         MatchSimulator.Result r = MatchSimulator.play(config,
-                                swapped ? rival : policy, swapped ? policy : rival, plan::shuffle);
+                                swapped ? rival : learner, swapped ? learner : rival, plan::shuffle);
                         int rlWinner = swapped && r.winner != 0 ? 3 - r.winner : r.winner;
                         result[rlWinner == 1 ? 0 : rlWinner == 2 ? 1 : 2]++;
                     }
-                    System.out.printf("  rl vs %-11s pool=%-8s  win %5.1f%%  loss %5.1f%%  draw %4.1f%%%n",
-                            opponent, mode.name().toLowerCase(), 100.0 * result[0] / matches,
+                    System.out.printf("  %-4s vs %-11s pool=%-8s  win %5.1f%%  loss %5.1f%%  draw %4.1f%%%n",
+                            learnerName.trim(), opponent, mode.name().toLowerCase(), 100.0 * result[0] / matches,
                             100.0 * result[1] / matches, 100.0 * result[2] / matches);
                 }
             }
+          }
         } finally {
             policy.setLearning(wasLearning);
+            tree.setLearning(treeWasLearning);
         }
     }
 }
