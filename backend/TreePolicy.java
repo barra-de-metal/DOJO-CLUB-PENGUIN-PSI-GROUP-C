@@ -11,6 +11,10 @@
 //    (features of the chosen card -> discounted return) per decision in a bounded replay buffer,
 //    and every `refitEvery` matches fit a NEW tree on the buffer. The buffer is a ring, so old
 //    data from older policies is forgotten and the samples stay roughly on-policy.
+//  - Options (see setAdvantage / setExcluded): the tree can be trained on the ADVANTAGE of a card
+//    (return minus what a small baseline tree predicts for the situation) instead of the raw
+//    return, so it spends its splits telling cards apart instead of predicting who is winning;
+//    and features can be excluded by name (training only; a saved tree already knows what it uses).
 //  - Bootstrap: until the first tree exists the AI plays the aggressive heuristic (plus
 //    exploration), so the first data set is already reasonable.
 //  - Rewards: identical to RLPolicy (+1/-1 at the end, plus (own - opponent points)/pointsToWin
@@ -59,6 +63,9 @@ public final class TreePolicy implements Strategy {
     };
     public static final int FEATURES = FEATURE_NAMES.length;
 
+    /* Features that describe the situation, not the card (same for every card of a hand). */
+    private static final int[] STATE_FEATURES = {2, 3, 14, 15, 16, 17, 18};
+
     /* ---- Hyperparameters (adjustable) ---- */
     private int maxDepth = 8;
     private int minLeaf = 40;
@@ -67,6 +74,10 @@ public final class TreePolicy implements Strategy {
     private int refitEvery = 1000;        // training matches between two refits
     private int minSamples = 2000;        // do not fit with less data than this
     private double epsilon = 0.10;
+    private boolean advantage = true;          // train on (return - baseline(state))
+    private int baselineDepth = 5;
+    private int baselineMinLeaf = 200;
+    private final boolean[] excluded = new boolean[FEATURES];
 
     private final Random random;
     private final CardTracker tracker = new CardTracker();
@@ -145,6 +156,25 @@ public final class TreePolicy implements Strategy {
     public void setMaxDepth(int depth) { this.maxDepth = Math.max(1, depth); }
     public void setMinLeaf(int samples) { this.minLeaf = Math.max(1, samples); }
     public void setRefitEvery(int matches) { this.refitEvery = Math.max(1, matches); }
+    public void setAdvantage(boolean on) { this.advantage = on; }
+
+    /* Comma-separated feature names the tree must not use (see FEATURE_NAMES). Empty = use all. */
+    public void setExcluded(String names) {
+        Arrays.fill(excluded, false);
+        if (names == null) return;
+        for (String raw : names.split(",")) {
+            String name = raw.trim();
+            if (name.isEmpty()) continue;
+            int found = -1;
+            for (int f = 0; f < FEATURES; f++) {
+                if (FEATURE_NAMES[f].equalsIgnoreCase(name)) found = f;
+            }
+            if (found < 0) throw new IllegalArgumentException("Unknown tree feature '" + name
+                    + "'. Valid: " + String.join(", ", FEATURE_NAMES));
+            excluded[found] = true;
+        }
+    }
+
     public void setBufferCapacity(int samples) {
         this.bufferCapacity = Math.max(1000, samples);
         bufferX = new float[0]; bufferY = new float[0]; bufferSize = 0; bufferHead = 0;
@@ -384,17 +414,35 @@ public final class TreePolicy implements Strategy {
             }
         }
 
+        float[] target = Arrays.copyOf(bufferY, n);
+        if (advantage) {
+            // Baseline: a small tree that only sees the situation, not the card
+            boolean[] stateOnly = new boolean[FEATURES];
+            for (int f : STATE_FEATURES) stateOnly[f] = !excluded[f];
+            int[] all = new int[n];
+            for (int s = 0; s < n; s++) all[s] = s;
+            Node baseline = build(all, 0, n, 0, cuts, binned, bufferY, stateOnly, baselineDepth, baselineMinLeaf);
+            float[] row = new float[FEATURES];
+            for (int s = 0; s < n; s++) {
+                System.arraycopy(bufferX, s * FEATURES, row, 0, FEATURES);
+                target[s] = bufferY[s] - (float) predict(baseline, row);
+            }
+        }
+
+        boolean[] allowed = new boolean[FEATURES];
+        for (int f = 0; f < FEATURES; f++) allowed[f] = !excluded[f];
         int[] index = new int[n];
         for (int s = 0; s < n; s++) index[s] = s;
-        root = build(index, 0, n, 0, cuts, binned);
+        root = build(index, 0, n, 0, cuts, binned, target, allowed, maxDepth, minLeaf);
         fits++;
     }
 
-    private Node build(int[] idx, int lo, int hi, int depth, double[][] cuts, short[] binned) {
+    private Node build(int[] idx, int lo, int hi, int depth, double[][] cuts, short[] binned,
+                       float[] y, boolean[] allowed, int depthLimit, int leafMin) {
         int count = hi - lo;
         double sum = 0;
-        for (int k = lo; k < hi; k++) sum += bufferY[idx[k]];
-        if (depth >= maxDepth || count < 2 * minLeaf) return new Node(sum / count, count);
+        for (int k = lo; k < hi; k++) sum += y[idx[k]];
+        if (depth >= depthLimit || count < 2 * leafMin) return new Node(sum / count, count);
 
         double parentScore = sum * sum / count;
         double bestGain = 1e-9;
@@ -403,6 +451,7 @@ public final class TreePolicy implements Strategy {
         double[] binSum = new double[bins + 2];
         int[] binCount = new int[bins + 2];
         for (int f = 0; f < FEATURES; f++) {
+            if (!allowed[f]) continue;
             int nb = cuts[f].length + 1;
             if (nb < 2) continue;
             Arrays.fill(binSum, 0, nb, 0);
@@ -410,7 +459,7 @@ public final class TreePolicy implements Strategy {
             for (int k = lo; k < hi; k++) {
                 int s = idx[k];
                 int b = binned[s * FEATURES + f];
-                binSum[b] += bufferY[s];
+                binSum[b] += y[s];
                 binCount[b]++;
             }
             double leftSum = 0;
@@ -419,7 +468,7 @@ public final class TreePolicy implements Strategy {
                 leftSum += binSum[b];
                 leftCount += binCount[b];
                 int rightCount = count - leftCount;
-                if (leftCount < minLeaf || rightCount < minLeaf) continue;
+                if (leftCount < leafMin || rightCount < leafMin) continue;
                 double rightSum = sum - leftSum;
                 double gain = leftSum * leftSum / leftCount + rightSum * rightSum / rightCount - parentScore;
                 if (gain > bestGain) {
@@ -442,8 +491,8 @@ public final class TreePolicy implements Strategy {
                 j--;
             }
         }
-        Node left = build(idx, lo, i, depth + 1, cuts, binned);
-        Node right = build(idx, i, hi, depth + 1, cuts, binned);
+        Node left = build(idx, lo, i, depth + 1, cuts, binned, y, allowed, depthLimit, leafMin);
+        Node right = build(idx, i, hi, depth + 1, cuts, binned, y, allowed, depthLimit, leafMin);
         return new Node(bestFeature, cuts[bestFeature][bestBin], left, right, count);
     }
 
@@ -457,7 +506,8 @@ public final class TreePolicy implements Strategy {
     public String describe() {
         if (root == null) return "no tree yet (aggressive bootstrap); buffer " + bufferSize + " samples";
         return "tree: depth " + depth(root) + ", " + leaves(root) + " leaves, fits " + fits
-                + ", buffer " + bufferSize;
+                + ", buffer " + bufferSize
+                + (advantage ? ", advantage targets" : ", raw-return targets");
     }
 
     private static int depth(Node n) { return n.isLeaf() ? 0 : 1 + Math.max(depth(n.left), depth(n.right)); }
@@ -472,9 +522,11 @@ public final class TreePolicy implements Strategy {
     }
 
     private static void text(Node n, int indent, StringBuilder sb) {
-        String pad = "  ".repeat(indent);
+        StringBuilder padBuilder = new StringBuilder();
+        for (int k = 0; k < indent; k++) padBuilder.append("  ");
+        String pad = padBuilder.toString();
         if (n.isLeaf()) {
-            sb.append(String.format("%sQ = %.3f  (%d samples)%n", pad, n.value, n.samples));
+            sb.append(String.format("%svalue = %.3f  (%d samples)%n", pad, n.value, n.samples));
             return;
         }
         sb.append(String.format("%sif %s <= %.3f:%n", pad, FEATURE_NAMES[n.feature], n.threshold));

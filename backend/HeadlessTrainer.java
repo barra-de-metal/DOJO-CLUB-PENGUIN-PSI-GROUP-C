@@ -60,6 +60,8 @@ public final class HeadlessTrainer {
         tree.setMaxDepth(Integer.parseInt(props.getProperty("tree.depth", "8").trim()));
         tree.setMinLeaf(Integer.parseInt(props.getProperty("tree.minLeaf", "40").trim()));
         tree.setRefitEvery(Integer.parseInt(props.getProperty("tree.refit", "1000").trim()));
+        tree.setAdvantage(Boolean.parseBoolean(props.getProperty("tree.advantage", "true").trim()));
+        tree.setExcluded(props.getProperty("tree.exclude", ""));
         this.frozenTree = tree.snapshot(seed + 2);
     }
 
